@@ -366,3 +366,39 @@ describe('twilight on the local calendar day', () => {
     });
   }
 });
+
+describe('sunrise and sunset around midnight', () => {
+  // At high latitudes in summer the sun can set after local midnight. Sunrise and sunset must
+  // then be the ones around the solar noon of the requested day, not a time 24 hours off.
+  // Reference times from the NOAA solar equations (sun centre at -0°50', no refraction), which
+  // agree with astral's time_of_transit to a second.
+  const cases = [
+    { name: 'Reykjavik on 15 June', lat: 64.1466, lon: -21.9426, timezone: 0, date: '2024-06-15T12:00:00Z',
+      sunrise: '2024-06-15T02:56:56.5Z', solarNoon: '2024-06-15T13:28:24.4Z', sunset: '2024-06-16T00:00:42.8Z' },
+    { name: 'Reykjavik on 16 June', lat: 64.1466, lon: -21.9426, timezone: 0, date: '2024-06-16T12:00:00Z',
+      sunrise: '2024-06-16T02:56:12.5Z', solarNoon: '2024-06-16T13:28:37.3Z', sunset: '2024-06-17T00:01:43.6Z' },
+    { name: 'Fairbanks on 29 May', lat: 64.8378, lon: -147.7164, timezone: -8, date: '2024-05-29T12:00:00-08:00',
+      sunrise: '2024-05-29T11:39:06.5Z', solarNoon: '2024-05-29T21:48:25.1Z', sunset: '2024-05-30T08:00:25.9Z' },
+    // in UTC-3 the same sunrise is before local midnight, on the day before
+    { name: 'Reykjavik on 15 June in UTC-3', lat: 64.1466, lon: -21.9426, timezone: -3, date: '2024-06-15T12:00:00-03:00',
+      sunrise: '2024-06-15T02:56:56.5Z', solarNoon: '2024-06-15T13:28:24.4Z', sunset: '2024-06-16T00:00:42.8Z' },
+  ];
+
+  for (const c of cases) {
+    it(`matches the reference times in ${c.name}`, () => {
+      const date = new Date(c.date);
+      const options = { timezone: c.timezone };
+      const times = getSunTimes(c.lat, c.lon, date, options);
+
+      expect(Math.abs(times.sunrise!.getTime() - Date.parse(c.sunrise))).toBeLessThan(15000);
+      expect(Math.abs(times.solarNoon!.getTime() - Date.parse(c.solarNoon))).toBeLessThan(15000);
+      expect(Math.abs(times.sunset!.getTime() - Date.parse(c.sunset))).toBeLessThan(15000);
+      expect(getSunrise(c.lat, c.lon, date, options)).toEqual(times.sunrise);
+      expect(getSunset(c.lat, c.lon, date, options)).toEqual(times.sunset);
+
+      // golden hour in the evening starts before sunset and ends at it
+      const evening = times.twilight!.goldenHour!.evening;
+      expect(evening.start!.getTime()).toBeLessThan(evening.end!.getTime());
+    });
+  }
+});

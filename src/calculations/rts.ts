@@ -67,9 +67,12 @@ export function approxSunTransitTime(
  */
 export function approxSunRiseAndSet(mRts: number[], h0: number): void {
   const h0Dfrac = h0 / 360.0;
-  mRts[SunState.SUN_RISE] = limitZero2one(mRts[SunState.SUN_TRANSIT] - h0Dfrac);
-  mRts[SunState.SUN_SET] = limitZero2one(mRts[SunState.SUN_TRANSIT] + h0Dfrac);
   mRts[SunState.SUN_TRANSIT] = limitZero2one(mRts[SunState.SUN_TRANSIT]);
+  // Rise and set are taken around the transit of this day and are not wrapped
+  // into [0, 1): when the sun sets after midnight (high latitudes in summer),
+  // wrapping would return the sunset of the evening before instead.
+  mRts[SunState.SUN_RISE] = mRts[SunState.SUN_TRANSIT] - h0Dfrac;
+  mRts[SunState.SUN_SET] = mRts[SunState.SUN_TRANSIT] + h0Dfrac;
 }
 
 /**
@@ -171,11 +174,11 @@ export function equationOfTime(
  * RTS calculation result interface
  */
 export interface RtsResult {
-  /** Sunrise time in fractional hours (local time) */
+  /** Sunrise time in fractional hours from local midnight (negative if on the day before) */
   sunrise: number;
   /** Solar noon/transit time in fractional hours (local time) */
   suntransit: number;
-  /** Sunset time in fractional hours (local time) */
+  /** Sunset time in fractional hours from local midnight (24 or more if on the next day) */
   sunset: number;
   /** Sunrise hour angle in degrees */
   srha: number;
@@ -298,15 +301,13 @@ export function calculateEotAndSunRiseTransitSet(
   const srha = hPrime[SunState.SUN_RISE];
   const ssha = hPrime[SunState.SUN_SET];
 
-  const sunrise = dayfracToLocalHr(
-    sunRiseAndSet(mRts, hRts, deltaPrime, spa.latitude, hPrime, h0Prime, SunState.SUN_RISE),
-    0
-  );
+  // Not wrapped into 0-24 h: a sunrise before local midnight or a sunset after
+  // the next one stays on that day instead of moving by 24 hours.
+  const sunrise =
+    24.0 * sunRiseAndSet(mRts, hRts, deltaPrime, spa.latitude, hPrime, h0Prime, SunState.SUN_RISE);
 
-  const sunset = dayfracToLocalHr(
-    sunRiseAndSet(mRts, hRts, deltaPrime, spa.latitude, hPrime, h0Prime, SunState.SUN_SET),
-    0
-  );
+  const sunset =
+    24.0 * sunRiseAndSet(mRts, hRts, deltaPrime, spa.latitude, hPrime, h0Prime, SunState.SUN_SET);
 
   return {
     sunrise,
