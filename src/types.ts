@@ -15,6 +15,8 @@ export enum SpaFunction {
   SPA_ZA_RTS = 2,
   /** Calculate all output values */
   SPA_ALL = 3,
+  /** Calculate only rise/transit/set (skips the position at the input time) */
+  SPA_RTS = 4,
 }
 
 /**
@@ -28,38 +30,31 @@ export enum JDSign {
 }
 
 /**
- * Sun state enumeration for RTS calculations
- */
-export enum SunState {
-  SUN_TRANSIT = 0,
-  SUN_RISE = 1,
-  SUN_SET = 2,
-  SUN_COUNT = 3,
-}
-
-/**
  * Optional parameters for SPA calculations
  */
 export interface SpaOptions {
-  /** Observer elevation in meters (default: 0) */
+  /** Observer elevation in meters (default: 0). Only affects getSolarPosition (parallax). */
   elevation?: number;
-  /** Annual average local pressure in millibars (default: 1013) */
+  /** Annual average local pressure in millibars (default: 1013). Only affects getSolarPosition. */
   pressure?: number;
-  /** Annual average local temperature in Celsius (default: 15) */
+  /** Annual average local temperature in Celsius (default: 15). Only affects getSolarPosition. */
   temperature?: number;
   /** Fractional second difference between UTC and UT (default: 0) */
   deltaUt1?: number;
   /** Difference between earth rotation time and terrestrial time in seconds (default: 67) */
   deltaT?: number;
-  /** Surface slope in degrees (default: 0) */
+  /** Surface slope in degrees, -360 to 360 (default: 0). Used for the surface incidence angle only. */
   slope?: number;
-  /** Surface azimuth rotation in degrees (default: 0) */
+  /** Surface azimuth rotation in degrees, -360 to 360 (default: 0). Used for the surface incidence angle only. */
   azimuthRotation?: number;
-  /** Atmospheric refraction at sunrise/sunset in degrees (default: 0.5667) */
+  /** Atmospheric refraction at sunrise/sunset in degrees (default: 0.5667). Moves sunrise and sunset. */
   atmosphericRefraction?: number;
   /** Timezone offset in hours from UTC (e.g., -5 for EST). Takes precedence over timezoneId. */
   timezone?: number;
-  /** IANA Timezone ID (e.g., 'America/New_York'). Used to resolve the correct local date and UTC offset when timezone is omitted. */
+  /**
+   * IANA Timezone ID (e.g., 'America/New_York'). Used to resolve the correct local date and UTC
+   * offset when timezone is omitted. An unknown ID makes the result null, like any other invalid input.
+   */
   timezoneId?: string;
 }
 
@@ -79,16 +74,25 @@ export interface TwilightTimes {
   astronomicalDawn: Date | null;
   /** Astronomical twilight ends (sun 18° below horizon) */
   astronomicalDusk: Date | null;
-  /** Golden hour begins/ends (sun 6° above horizon to 4° below horizon) */
+  /**
+   * Golden hour: between the horizon (sunrise/sunset) and the sun 6° above it.
+   * Morning: start = sunrise, end = sun at +6°. Evening: start = sun at +6°, end = sunset.
+   * When the sun crosses only one of the two altitudes that day (e.g. it never
+   * climbs to +6° in a high-latitude winter), the other end is null.
+   */
   goldenHour: {
-    morning: { start: Date | null, end: Date | null };
-    evening: { start: Date | null, end: Date | null };
-  } | null;
-  /** Blue hour begins/ends (sun 4° below horizon to 6° below horizon) */
+    morning: { start: Date | null; end: Date | null };
+    evening: { start: Date | null; end: Date | null };
+  };
+  /**
+   * Blue hour: between the sun 4° below the horizon and the horizon (sunrise/sunset).
+   * Morning: start = sun at -4°, end = sunrise. Evening: start = sunset, end = sun at -4°.
+   * Either end is null when the sun does not cross that altitude that day.
+   */
   blueHour: {
-    morning: { start: Date | null, end: Date | null };
-    evening: { start: Date | null, end: Date | null };
-  } | null;
+    morning: { start: Date | null; end: Date | null };
+    evening: { start: Date | null; end: Date | null };
+  };
 }
 
 /**
@@ -103,12 +107,14 @@ export interface SolarPosition {
   azimuthAstro: number;
   /** Topocentric elevation angle in degrees */
   elevation: number;
-  /** Right ascension in degrees */
+  /** Geocentric right ascension in degrees */
   rightAscension: number;
-  /** Declination in degrees */
+  /** Geocentric declination in degrees */
   declination: number;
-  /** Hour angle in degrees */
+  /** Observer (geocentric) local hour angle in degrees, 0-360 westward from the meridian */
   hourAngle: number;
+  /** Surface incidence angle in degrees, for the surface given by the slope and azimuthRotation options */
+  incidence: number;
 }
 
 /**
@@ -135,6 +141,8 @@ export interface SpaData {
   atmosphericRefraction: number;
   timezoneId: string;
   function: SpaFunction;
+  /** Extra event altitudes in degrees for rise/set (twilight etc.) */
+  altitudes: number[];
 
   // Intermediate values
   jd: number;          // Julian day
@@ -175,7 +183,6 @@ export interface SpaData {
   srha: number;        // Sunrise hour angle [degrees]
   ssha: number;        // Sunset hour angle [degrees]
   sta: number;         // Sun transit altitude [degrees]
-  deltaTransit: number; // Geocentric sun declination at transit [degrees]
 
   // Output values
   zenith: number;       // Topocentric zenith angle [degrees]
@@ -185,6 +192,8 @@ export interface SpaData {
   suntransit: number;   // Local sun transit time [fractional hour]
   sunrise: number;      // Local sunrise time [fractional hour]
   sunset: number;       // Local sunset time [fractional hour]
+  /** Rise/set for each entry of altitudes [fractional hour, INVALID_VALUE if none] */
+  customRiseSet: { rise: number; set: number }[];
 }
 
 /**

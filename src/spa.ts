@@ -55,7 +55,12 @@ import {
   topocentricAzimuthAngle,
   surfaceIncidenceAngle,
 } from './calculations/observer';
-import { calculateEotAndSunRiseTransitSet } from './calculations/rts';
+import {
+  calculateSunRiseTransitSet,
+  createRtsContext,
+  equationOfTime,
+} from './calculations/rts';
+import { sunMeanLongitude } from './calculations/sun';
 
 /**
  * Create a new SpaData object with default values
@@ -82,6 +87,7 @@ export function createSpaData(): SpaData {
     atmosphericRefraction: REFRACTION_CORRECTION,
     timezoneId: '',
     function: SpaFunction.SPA_ALL,
+    altitudes: [],
 
     // Intermediate values
     jd: 0,
@@ -122,7 +128,6 @@ export function createSpaData(): SpaData {
     srha: 0,
     ssha: 0,
     sta: 0,
-    deltaTransit: 0,
 
     // Output values
     zenith: 0,
@@ -132,31 +137,37 @@ export function createSpaData(): SpaData {
     suntransit: 0,
     sunrise: 0,
     sunset: 0,
+    customRiseSet: [],
   };
 }
 
 /**
- * Validate SPA input values
+ * Validate SPA input values (error codes as in NREL spa.c)
+ * Every numeric input must be finite: NaN and Infinity fail every range check.
  * @returns 0 if valid, error code otherwise
  */
 export function validateInputs(spa: SpaData): number {
-  if (spa.year < -2000 || spa.year > 6000) return 1;
-  if (spa.month < 1 || spa.month > 12) return 2;
-  if (spa.day < 1 || spa.day > 31) return 3;
-  if (spa.hour < 0 || spa.hour > 24) return 4;
-  if (spa.minute < 0 || spa.minute > 59) return 5;
-  if (spa.second < 0 || spa.second >= 60) return 6;
-  if (spa.pressure < 0 || spa.pressure > 5000) return 12;
-  if (spa.temperature <= -273 || spa.temperature > 6000) return 13;
-  if (spa.deltaUt1 <= -1 || spa.deltaUt1 >= 1) return 17;
+  const finite = Number.isFinite;
+  if (!finite(spa.year) || spa.year < -2000 || spa.year > 6000) return 1;
+  if (!finite(spa.month) || spa.month < 1 || spa.month > 12) return 2;
+  if (!finite(spa.day) || spa.day < 1 || spa.day > 31) return 3;
+  if (!finite(spa.hour) || spa.hour < 0 || spa.hour > 24) return 4;
+  if (!finite(spa.minute) || spa.minute < 0 || spa.minute > 59) return 5;
+  if (!finite(spa.second) || spa.second < 0 || spa.second >= 60) return 6;
+  if (!finite(spa.pressure) || spa.pressure < 0 || spa.pressure > 5000) return 12;
+  if (!finite(spa.temperature) || spa.temperature <= -273 || spa.temperature > 6000) return 13;
+  if (!finite(spa.deltaUt1) || spa.deltaUt1 <= -1 || spa.deltaUt1 >= 1) return 17;
   if (spa.hour === 24 && spa.minute > 0) return 5;
   if (spa.hour === 24 && spa.second > 0) return 6;
-  if (Math.abs(spa.deltaT) > 8000) return 7;
-  if (Math.abs(spa.timezone) > 18) return 8;
-  if (Math.abs(spa.longitude) > 180) return 9;
-  if (Math.abs(spa.latitude) > 90) return 10;
-  if (Math.abs(spa.atmosphericRefraction) > 5) return 16;
-  if (spa.elevation < -6500000) return 11;
+  if (!finite(spa.deltaT) || Math.abs(spa.deltaT) > 8000) return 7;
+  if (!finite(spa.timezone) || Math.abs(spa.timezone) > 18) return 8;
+  if (!finite(spa.longitude) || Math.abs(spa.longitude) > 180) return 9;
+  if (!finite(spa.latitude) || Math.abs(spa.latitude) > 90) return 10;
+  if (!finite(spa.atmosphericRefraction) || Math.abs(spa.atmosphericRefraction) > 5) return 16;
+  if (!finite(spa.elevation) || spa.elevation < -6500000) return 11;
+  if (!finite(spa.slope) || Math.abs(spa.slope) > 360) return 14;
+  if (!finite(spa.azimuthRotation) || Math.abs(spa.azimuthRotation) > 360) return 15;
+  if (!spa.altitudes.every((altitude) => finite(altitude) && Math.abs(altitude) <= 90)) return 18;
   return 0;
 }
 
@@ -259,7 +270,46 @@ export function spaCalculate(spa: SpaData): number {
     return result;
   }
 
-  // Calculate Julian Day
+  const wantsPosition = spa.function !== SpaFunction.SPA_RTS;
+  const wantsRts =
+    spa.function === SpaFunction.SPA_ZA_RTS ||
+    spa.function === SpaFunction.SPA_ALL ||
+    spa.function === SpaFunction.SPA_RTS;
+
+  if (wantsPosition) {
+    calculateSolarPosition(spa);
+  }
+
+  if (wantsRts) {
+    // Rise, transit and set are those of the local calendar day, so the
+    // three-day table starts at local midnight. Starting at midnight UTC would
+    // find the events of the UTC day, which is the wrong day when the
+    // timezone is not UTC.
+    const ctx = createRtsContext(
+      julianDay(spa.year, spa.month, spa.day, 0, 0, 0, 0, spa.timezone),
+      spa.latitude,
+      spa.longitude,
+      spa.deltaT,
+      calculateRaDecForJd
+    );
+    const rts = calculateSunRiseTransitSet(ctx, spa.atmosphericRefraction, spa.altitudes);
+    spa.sunrise = rts.sunrise;
+    spa.suntransit = rts.suntransit;
+    spa.sunset = rts.sunset;
+    spa.srha = rts.srha;
+    spa.ssha = rts.ssha;
+    spa.sta = rts.sta;
+    spa.customRiseSet = rts.custom;
+  }
+
+  return 0;
+}
+
+/**
+ * Topocentric solar position at the input time (A.3 to A.16), plus the
+ * incidence angle and the equation of time when the function asks for them.
+ */
+function calculateSolarPosition(spa: SpaData): void {
   spa.jd = julianDay(
     spa.year,
     spa.month,
@@ -271,10 +321,8 @@ export function spaCalculate(spa: SpaData): number {
     spa.timezone
   );
 
-  // Calculate geocentric sun position
   calculateGeocentricSunRaAndDec(spa);
 
-  // Calculate observer-specific values
   spa.h = observerHourAngle(spa.nu, spa.longitude, spa.alpha);
   spa.xi = sunEquatorialHorizontalParallax(spa.r);
 
@@ -308,7 +356,6 @@ export function spaCalculate(spa: SpaData): number {
   );
   spa.azimuth = topocentricAzimuthAngle(spa.azimuthAstro);
 
-  // Calculate incidence angle if requested
   if (
     spa.function === SpaFunction.SPA_ZA_INC ||
     spa.function === SpaFunction.SPA_ALL
@@ -321,23 +368,12 @@ export function spaCalculate(spa: SpaData): number {
     );
   }
 
-  // Calculate RTS if requested
   if (
     spa.function === SpaFunction.SPA_ZA_RTS ||
     spa.function === SpaFunction.SPA_ALL
   ) {
-    const rts = calculateEotAndSunRiseTransitSet(spa, calculateRaDecForJd);
-    spa.sunrise = rts.sunrise;
-    spa.suntransit = rts.suntransit;
-    spa.sunset = rts.sunset;
-    spa.srha = rts.srha;
-    spa.ssha = rts.ssha;
-    spa.sta = rts.sta;
-    spa.eot = rts.eot;
-    spa.deltaTransit = rts.deltaTransit;
+    spa.eot = equationOfTime(sunMeanLongitude(spa.jme), spa.alpha, spa.delPsi, spa.epsilon);
   }
-
-  return 0;
 }
 
 /**
@@ -347,7 +383,9 @@ export function initSpaFromDate(
   date: Date,
   latitude: number,
   longitude: number,
-  options: SpaOptions = {}
+  options: SpaOptions = {},
+  spaFunction: SpaFunction = SpaFunction.SPA_ALL,
+  altitudes: number[] = []
 ): SpaData {
   const spa = createSpaData();
   const dateTime = resolveDateTimeComponents(
@@ -379,7 +417,8 @@ export function initSpaFromDate(
   spa.azimuthRotation = options.azimuthRotation ?? 0;
   spa.atmosphericRefraction = options.atmosphericRefraction ?? REFRACTION_CORRECTION;
 
-  spa.function = SpaFunction.SPA_ALL;
+  spa.function = spaFunction;
+  spa.altitudes = altitudes;
 
   return spa;
 }
@@ -389,5 +428,5 @@ export function initSpaFromDate(
  * Sunrise can be negative: it is then before local midnight, on the day before.
  */
 export function isValidSunTime(time: number): boolean {
-  return time !== INVALID_VALUE && isFinite(time);
+  return time !== INVALID_VALUE && Number.isFinite(time);
 }

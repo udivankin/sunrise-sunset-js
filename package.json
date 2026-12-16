@@ -26,8 +26,9 @@
   },
   "scripts": {
     "build": "tsc --emitDeclarationOnly && rolldown -c",
-    "test": "vitest run && npm run test:build",
-    "test:build": "node --test tests/build/*",
+    "test": "vitest run && npm run test:build && npm run test:types",
+    "test:build": "node --test tests/build/*.test.*",
+    "test:types": "tsc -p tests/types/with-temporal && tsc -p tests/types/without-temporal",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "type-check": "tsc --noEmit",

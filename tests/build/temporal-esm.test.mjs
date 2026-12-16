@@ -1,17 +1,10 @@
 import { test } from 'node:test';
-import assert from 'node:assert';
-import {
-  getSunrise,
-  getSunset,
-  getSolarNoon,
-  getTwilight,
-  getSunTimes
-} from '../../dist/temporal.js';
+import { createRequire } from 'node:module';
+import * as lib from '../../dist/temporal.js';
+import * as main from '../../dist/index.js';
 
-test('SunriseSunsetJS Temporal ESM subpath should have all exported methods', () => {
-  assert.strictEqual(typeof getSunrise, 'function');
-  assert.strictEqual(typeof getSunset, 'function');
-  assert.strictEqual(typeof getSolarNoon, 'function');
-  assert.strictEqual(typeof getTwilight, 'function');
-  assert.strictEqual(typeof getSunTimes, 'function');
+const { checkTemporal } = createRequire(import.meta.url)('./shared.cjs');
+
+test('Temporal ESM bundle returns Temporal.Instant values', () => {
+  checkTemporal(lib, main);
 });
