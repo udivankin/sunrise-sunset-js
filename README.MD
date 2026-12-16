@@ -155,6 +155,7 @@ Calculate sunrise time for a given location and date.
 
 - Returns `Date` object with sunrise time
 - Returns `null` during polar night (sun never rises)
+- The sunrise is the one before the solar noon of `date`, so it can fall on the day before when it comes just before local midnight (for example, far from the timezone's meridian at high latitudes)
 
 **Example:**
 
@@ -188,6 +189,7 @@ Calculate sunset time for a given location and date.
 
 - Returns `Date` object with sunset time
 - Returns `null` during polar day (midnight sun)
+- The sunset is the one after the solar noon of `date`, so it can fall on the next day. At high latitudes in summer the sun sets after local midnight: in Reykjavik the sunset of 20 June 2024 is at 00:04 on 21 June
 
 **Example:**
 
