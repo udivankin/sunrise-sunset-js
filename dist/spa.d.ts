@@ -5,13 +5,14 @@
  * This is the core SPA calculation module that orchestrates all sub-calculations
  * to determine precise solar position and rise/transit/set times.
  */
-import { SpaData, SpaOptions } from './types';
+import { SpaData, SpaFunction, SpaOptions } from './types';
 /**
  * Create a new SpaData object with default values
  */
 export declare function createSpaData(): SpaData;
 /**
- * Validate SPA input values
+ * Validate SPA input values (error codes as in NREL spa.c)
+ * Every numeric input must be finite: NaN and Infinity fail every range check.
  * @returns 0 if valid, error code otherwise
  */
 export declare function validateInputs(spa: SpaData): number;
@@ -31,7 +32,7 @@ export declare function spaCalculate(spa: SpaData): number;
 /**
  * Initialize SPA data from a Date object and coordinates
  */
-export declare function initSpaFromDate(date: Date, latitude: number, longitude: number, options?: SpaOptions): SpaData;
+export declare function initSpaFromDate(date: Date, latitude: number, longitude: number, options?: SpaOptions, spaFunction?: SpaFunction, altitudes?: number[]): SpaData;
 /**
  * Check if a sunrise/sunset time is valid (not polar day/night).
  * Sunrise can be negative: it is then before local midnight, on the day before.
