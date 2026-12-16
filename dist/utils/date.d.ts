@@ -11,7 +11,14 @@ export interface DateTimeComponents {
 }
 /**
  * Calculate Julian Day from calendar date and time
- * @param year - 4-digit year
+ *
+ * The date is read in the proleptic Gregorian calendar, the calendar of
+ * JavaScript Date and Temporal (ISO 8601), for every year. NREL spa.c switches
+ * to the Julian calendar before 15 October 1582, which would put the dates of
+ * a JavaScript Date 10 or more days off there; pass prolepticGregorian =
+ * false for that behaviour.
+ *
+ * @param year - Astronomical year (1 BC is 0)
  * @param month - Month (1-12)
  * @param day - Day of month (1-31)
  * @param hour - Hour (0-24)
@@ -19,9 +26,12 @@ export interface DateTimeComponents {
  * @param second - Second (0-59.999...)
  * @param deltaUt1 - Fractional second difference between UTC and UT
  * @param timezone - Timezone offset in hours (negative west of Greenwich)
+ * @param prolepticGregorian - true (default): Gregorian calendar for every
+ *   year, as JavaScript Date. false: Julian calendar before 15 October 1582,
+ *   as NREL spa.c and Meeus.
  * @returns Julian Day number
  */
-export declare function julianDay(year: number, month: number, day: number, hour: number, minute: number, second: number, deltaUt1: number, timezone: number): number;
+export declare function julianDay(year: number, month: number, day: number, hour: number, minute: number, second: number, deltaUt1: number, timezone: number, prolepticGregorian?: boolean): number;
 /**
  * Calculate Julian Century from Julian Day
  * @param jd - Julian Day
@@ -49,15 +59,9 @@ export declare function julianEphemerisCentury(jde: number): number;
 export declare function julianEphemerisMillennium(jce: number): number;
 /**
  * Extract date components from a JavaScript Date object
- * Returns components in local time
+ * Returns components in the runtime's local time
  */
-export declare function extractLocalDateComponents(date: Date): {
-    year: number;
-    month: number;
-    day: number;
-    hour: number;
-    minute: number;
-    second: number;
+export declare function extractLocalDateComponents(date: Date): DateTimeComponents & {
     timezone: number;
 };
 /**
@@ -71,26 +75,10 @@ export declare function extractFixedOffsetDateComponents(date: Date, timezone: n
  */
 export declare function extractTimeZoneDateComponents(date: Date, timezoneId: string): DateTimeComponents;
 /**
- * Get the UTC offset in hours for an IANA timezone at a specific instant
- */
-export declare function getTimeZoneOffsetHours(date: Date, timezoneId: string): number;
-/**
  * Resolve the calendar date/time context used by SPA calculations.
  * Explicit numeric offsets take precedence over timezone IDs.
  */
 export declare function resolveDateTimeComponents(date: Date, timezone?: number, timezoneId?: string): DateTimeComponents & {
     timezone: number;
-};
-/**
- * Extract date components from a JavaScript Date object
- * Returns components in UTC
- */
-export declare function extractUTCDateComponents(date: Date): {
-    year: number;
-    month: number;
-    day: number;
-    hour: number;
-    minute: number;
-    second: number;
 };
 //# sourceMappingURL=date.d.ts.map

@@ -3,8 +3,8 @@
 High-precision sunrise and sunset calculation library using NREL's Solar Position Algorithm (SPA).
 
 [![npm version](https://img.shields.io/npm/v/sunrise-sunset-js.svg)](https://www.npmjs.com/package/sunrise-sunset-js)
-[![Node.js](https://img.shields.io/badge/node-%3E%3D18.0.0-brightgreen.svg)](https://nodejs.org)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.9-blue.svg)](https://www.typescriptlang.org/)
+[![Node.js](https://img.shields.io/badge/node-%3E%3D22.0.0-brightgreen.svg)](https://nodejs.org)
+[![TypeScript](https://img.shields.io/badge/TypeScript-7.0-blue.svg)](https://www.typescriptlang.org/)
 
 ## [Interactive Demo](https://udivankin.github.io/sunrise-sunset-js/)
 
@@ -29,9 +29,9 @@ Solar Radiation Research Laboratory
 
 ## Features
 
-- ✅ **High-precision calculations** (±30 seconds accuracy)
+- ✅ **High-precision calculations** (sunrise, sunset and twilight within a few seconds of JPL ephemeris results)
 - ✅ **Advanced twilight detection** (Civil, Nautical, Astronomical, Golden, and Blue hours)
-- ✅ **Proper high-latitude handling** (returns `null` during polar day/night)
+- ✅ **Proper high-latitude handling** (returns `null` for events that do not happen, including the first and last days of polar day and night)
 - ✅ **Full TypeScript support** with comprehensive type definitions
 - ✅ **ESM and CommonJS** dual package exports
 - ✅ **Zero dependencies** for runtime
@@ -46,7 +46,7 @@ Solar Radiation Research Laboratory
 npm install sunrise-sunset-js
 ```
 
-**Requirements:** Node.js ≥18.0.0
+**Requirements:** Node.js ≥22.0.0 (the `sunrise-sunset-js/temporal` entrypoint also needs native Temporal)
 
 ## Quick Start
 
@@ -94,17 +94,27 @@ import {
   getSunrise,
   getSunset,
   getSolarNoon,
+  getSolarPosition,
   getTwilight,
   getSunTimes,
+  type SpaOptions,
+  type SolarPosition,
 } from 'sunrise-sunset-js/temporal';
 ```
 
 These functions return `Temporal.Instant | null` instead of `Date | null`, and the `date`
 argument accepts `Date`, `Temporal.Instant`, `Temporal.ZonedDateTime`,
-`Temporal.PlainDateTime`, or `Temporal.PlainDate`.
+`Temporal.PlainDateTime`, or `Temporal.PlainDate`. A `Temporal.PlainDate` is read at noon.
+Plain dates and date-times are placed in `options.timezone`, else `options.timezoneId`,
+else the `ZonedDateTime`'s own timezone, else the runtime's timezone.
 
-Native Temporal is required only when calling `sunrise-sunset-js/temporal`. The main
-`sunrise-sunset-js` entrypoint still works in Node.js 18+ and returns `Date` values.
+The declarations do not add a global `Temporal` namespace. When your project has Temporal
+types (TypeScript's `esnext` lib, `@types/node` or a polyfill), the results are typed as
+your `Temporal.Instant`; otherwise as a small structural `TemporalInstantLike`.
+
+Native Temporal is required only when calling `sunrise-sunset-js/temporal` (except
+`getSolarPosition`, which returns plain numbers). The functions throw when it is missing.
+The main `sunrise-sunset-js` entrypoint returns `Date` values and needs no Temporal.
 
 ### Temporal with `geo-tz`
 
@@ -154,7 +164,8 @@ Calculate sunrise time for a given location and date.
 **Returns:** `Date | null`
 
 - Returns `Date` object with sunrise time
-- Returns `null` during polar night (sun never rises)
+- Returns `null` when the sun does not rise before that day's solar noon: polar night, polar day, and the first day after polar day ends (when only a sunset happens)
+- Returns `null` for invalid input: latitude/longitude out of range, `NaN` or `Infinity` anywhere, an invalid `Date`, or an unknown `timezoneId`
 - The sunrise is the one before the solar noon of `date`, so it can fall on the day before when it comes just before local midnight (for example, far from the timezone's meridian at high latitudes)
 
 **Example:**
@@ -233,8 +244,12 @@ interface SolarPosition {
   rightAscension: number;   // Right ascension (degrees)
   declination: number;      // Declination (degrees)
   hourAngle: number;        // Local hour angle (degrees)
+  incidence: number;        // Incidence angle on a surface set by the slope and azimuthRotation options
 }
 ```
+
+`elevation` and `zenith` include atmospheric refraction, computed from the `pressure` and
+`temperature` options; pass `pressure: 0` for the geometric (unrefracted) position.
 
 **Example:**
 
@@ -262,16 +277,22 @@ interface TwilightTimes {
   nauticalDusk: Date | null;        // Sun at -12°
   astronomicalDawn: Date | null;    // Sun at -18°
   astronomicalDusk: Date | null;    // Sun at -18°
-  goldenHour: {                     // Sun between 6° above and horizon
-    morning: { start: Date | null, end: Date | null };
-    evening: { start: Date | null, end: Date | null };
-  } | null;
-  blueHour: {                       // Sun between horizon and 4° below
-    morning: { start: Date | null, end: Date | null };
-    evening: { start: Date | null, end: Date | null };
-  } | null;
+  goldenHour: {                     // Sun between the horizon and 6° above it
+    morning: { start: Date | null, end: Date | null }; // sunrise → +6°
+    evening: { start: Date | null, end: Date | null }; // +6° → sunset
+  };
+  blueHour: {                       // Sun between 4° below the horizon and the horizon
+    morning: { start: Date | null, end: Date | null }; // -4° → sunrise
+    evening: { start: Date | null, end: Date | null }; // sunset → -4°
+  };
 }
 ```
+
+Dawn times are before the day's solar noon and dusk times after it. Each time is `null` when
+the sun does not cross that altitude on that side of solar noon, for example no astronomical
+dusk in London around midsummer. Golden and blue hour can then be half-open: in Reykjavik in
+December the sun never climbs to 6°, so `goldenHour.morning` has a `start` (sunrise) but a
+`null` `end`.
 
 **Example:**
 
@@ -318,15 +339,24 @@ All functions accept an optional `SpaOptions` parameter:
 
 ```typescript
 interface SpaOptions {
+  timezone?: number;       // Explicit timezone offset in hours (e.g. -5, 5.5). Takes precedence over timezoneId
+  timezoneId?: string;     // IANA Timezone ID used to resolve the local date and UTC offset when timezone is omitted
+  atmosphericRefraction?: number; // Refraction at the horizon in degrees (default: 0.5667); moves sunrise and sunset
+  deltaT?: number;         // TT - UT in seconds (default: 67)
+  deltaUt1?: number;       // UT1 - UTC in seconds, -1 to 1 (default: 0)
+  // The options below change getSolarPosition only, not rise/set/twilight times:
   temperature?: number;    // Temperature in °C (default: 15)
   pressure?: number;       // Atmospheric pressure in mbar (default: 1013)
-  deltaT?: number;         // Earth rotation correction in seconds (default: 67)
   elevation?: number;      // Observer elevation in meters (default: 0)
-  timezone?: number;       // Explicit timezone offset in hours (e.g. -5). Takes precedence over timezoneId
-  timezoneId?: string;     // IANA Timezone ID used to resolve the local date and UTC offset when timezone is omitted
-  atmosphericRefraction?: number; // Refraction at horizon in degrees (default: 0.5667)
+  slope?: number;          // Surface slope in degrees, for `incidence` (default: 0)
+  azimuthRotation?: number; // Surface azimuth rotation in degrees, for `incidence` (default: 0)
 }
 ```
+
+Rise, set and twilight times follow NREL SPA, which uses a fixed horizon (the sun's centre
+`0.26667° + atmosphericRefraction` below the geometric horizon) and leaves out the observer's
+elevation, temperature and pressure. Pass a larger `atmosphericRefraction` to model, for
+example, a lower sea horizon seen from altitude.
 
 Returned values are JavaScript `Date` objects, which always represent absolute instants.
 If you want to display the result in a specific timezone, format it with `Intl.DateTimeFormat`
@@ -335,15 +365,15 @@ or `toLocaleString(..., { timeZone: 'America/New_York' })`.
 **Example:**
 
 ```typescript
-// Calculate for high-altitude location
-const sunrise = getSunrise(
+// Sun position seen from a high-altitude location
+const position = getSolarPosition(
   27.9881, // Everest Base Camp
   86.9250,
   new Date(),
   {
     elevation: 5364,      // meters above sea level
     temperature: -10,     // °C
-    pressure: 500         // mbar (lower at altitude)
+    pressure: 500         // mbar (lower at altitude), less refraction
   }
 );
 ```
@@ -398,17 +428,22 @@ const events = getAnnualSolarEvents(51.5074, -0.1278, 2024);
 ```typescript
 import { getSunrise, getSunset } from 'sunrise-sunset-js';
 
+import { getSolarNoon, getSolarPosition } from 'sunrise-sunset-js';
+
 function getDaylightHours(latitude: number, longitude: number, date: Date) {
   const sunrise = getSunrise(latitude, longitude, date);
   const sunset = getSunset(latitude, longitude, date);
-  
-  if (!sunrise || !sunset) {
-    // Polar day or polar night
-    return sunrise === null && sunset === null ? 0 : 24;
+
+  if (sunrise && sunset) {
+    const milliseconds = sunset.getTime() - sunrise.getTime();
+    return milliseconds / (1000 * 60 * 60); // Convert to hours
   }
-  
-  const milliseconds = sunset.getTime() - sunrise.getTime();
-  return milliseconds / (1000 * 60 * 60); // Convert to hours
+
+  // No sunrise or no sunset: polar day, polar night, or the first or last day of
+  // either. Both are null in polar day and in polar night, so look at the sun at noon.
+  const noon = getSolarNoon(latitude, longitude, date);
+  const elevation = noon && getSolarPosition(latitude, longitude, noon)?.elevation;
+  return elevation !== null && elevation !== undefined && elevation > 0 ? 24 : 0;
 }
 
 const hours = getDaylightHours(51.5074, -0.1278, new Date('2024-06-21'));
@@ -425,7 +460,8 @@ function isGoldenHour(latitude: number, longitude: number, date: Date): boolean 
   
   if (!position) return false;
   
-  // Golden hour: sun elevation between 0° and 6° above horizon
+  // Golden hour: sun elevation between 0° and 6° above horizon (refracted elevation,
+  // so it can differ from getTwilight's geometric goldenHour by a minute or two)
   return position.elevation > 0 && position.elevation < 6;
 }
 
@@ -473,13 +509,43 @@ npm run test:coverage
 
 **Test suite includes:**
 
-- ✅ Basic sunrise/sunset calculations
-- ✅ High-latitude edge cases (polar day/night)
-- ✅ Solar noon calculations
-- ✅ Solar position accuracy
-- ✅ Twilight time calculations
-- ✅ Timezone handling
-- ✅ All sun times in single call
+- ✅ NREL SPA reference values: the TP-560-34302 Appendix A.5 example and 527 solar positions from NREL's `spa.c`
+- ✅ Rise, set, transit and civil/nautical/astronomical twilight against JPL ephemeris (Skyfield, DE440s) and USNO tables, including both poles, polar-day/night edges and the date line
+- ✅ Physical self-checks: the sun's altitude at every returned time, and sunrise < solar noon < sunset
+- ✅ Input validation (`NaN`, `Infinity`, invalid `Date`, unknown `timezoneId`, out-of-range options)
+- ✅ Timezones: fractional offsets, DST, IANA IDs, years 0–99 and BC dates
+- ✅ The Temporal entrypoint, against a mock and against V8's native Temporal (`--harmony-temporal`)
+- ✅ The built bundles (ESM and CJS) and the published type declarations
+
+Reference data borrowed from other projects is listed with its license in
+[`tests/fixtures/README.md`](tests/fixtures/README.md).
+
+## Migration from v3.x
+
+v4.0.0 fixes how sun times behave at the edges (polar days, timezones far from solar time,
+invalid input). Results for ordinary places and dates stay within about a second for
+sunrise, sunset and solar noon.
+
+**Breaking changes:**
+
+- An unknown `timezoneId` returns `null` (all `null` from `getSunTimes`) instead of
+  silently using the runtime's timezone.
+- `NaN`, `Infinity` and invalid `Date` input return `null` instead of objects full of `NaN`.
+- Sunrise and sunset can be `null` on their own: on the first and last days of polar day
+  and night only one of them happens. Twilight, golden hour and blue hour behave the same.
+- Twilight, golden hour and blue hour are solved like sunrise, so their times move by
+  seconds (or minutes at high latitudes) towards the true crossing.
+- Dates before 1582 are read in the proleptic Gregorian calendar, like JavaScript `Date`.
+- `sunrise-sunset-js/temporal` no longer declares a global `Temporal` namespace. Its
+  results are typed as your own `Temporal.Instant` when your project has Temporal types,
+  else as the exported `TemporalInstantLike`. Its functions throw without native Temporal
+  even when every result would be `null` (except `getSolarPosition`).
+
+**Additions:**
+
+- `SolarPosition.incidence`, the incidence angle on the surface set by `slope` and `azimuthRotation`.
+- `getSolarPosition`, `SpaOptions` and `SolarPosition` from `sunrise-sunset-js/temporal`.
+- `goldenHour` and `blueHour` are typed as always present (their ends can still be `null`).
 
 ## Migration from v2.x
 
@@ -487,7 +553,7 @@ The v3.0.0 release brings significant improvements but maintains backward compat
 
 **Breaking changes:**
 
-- Node.js 18+ required (was Node 8+)
+- Node.js 22+ required (was Node 8+)
 - Returns `null` instead of incorrect dates during polar day/night
 - Slightly different times due to improved algorithm accuracy (±30 seconds vs ±1-2 minutes)
 
@@ -542,7 +608,7 @@ npm run prepublishOnly
 
 The previous version used a simplified USNO algorithm with ~1-2 minute accuracy. The NREL SPA algorithm provides:
 
-1. **Higher accuracy**: ±30 seconds vs ±1-2 minutes
+1. **Higher accuracy**: seconds vs ±1-2 minutes
 2. **Wider date range**: Year -2000 to 6000 (vs 1900-2100)
 3. **Better high-latitude handling**: Proper polar day/night detection
 4. **More comprehensive**: Includes nutation, aberration, atmospheric refraction
@@ -565,8 +631,11 @@ The previous version used a simplified USNO algorithm with ~1-2 minute accuracy.
    - Atmospheric refraction
    ↓
 5. Rise/Transit/Set Times (rts.ts)
-   - Solve for horizon crossing
-   - Handle polar day/night cases
+   - Three-day RA/Dec table and interpolation (SPA A.2)
+   - Transit refined until it converges, on the requested local day
+   - Rise/set for any altitude (horizon, twilight, golden/blue hour) solved
+     between the transit and the lower culminations on either side
+   - Events that do not happen that day are null (polar day/night)
 ```
 
 ### Accuracy Factors
@@ -576,9 +645,12 @@ The algorithm accounts for:
 - Earth's elliptical orbit
 - Axial precession and nutation
 - Atmospheric refraction
-- Observer elevation
-- Temperature and pressure effects
+- Observer elevation (solar position only)
+- Temperature and pressure effects (solar position only)
 - Gravitational aberration
+
+Dates are read in the proleptic Gregorian calendar, the calendar of JavaScript `Date`
+and Temporal, for every year; NREL's `spa.c` switches to the Julian calendar before 1582.
 
 ### Development
 
@@ -594,7 +666,7 @@ The demo will be available at `http://localhost:5173`.
 
 ## License
 
-MIT
+ISC
 
 ## Contributing
 
@@ -614,4 +686,4 @@ Contributions welcome! Please open an issue or submit a pull request.
 
 ---
 
-**Version 3.1.4** - Enhanced with full SPA implementation and extended twilight data.
+See the [releases](https://github.com/udivankin/sunrise-sunset-js/releases) for the version history.

@@ -2,6 +2,8 @@
  * Date and Julian day calculation utilities for Solar Position Algorithm
  */
 
+import { utcTimestamp } from './time';
+
 export interface DateTimeComponents {
   year: number;
   month: number;
@@ -19,6 +21,8 @@ function getTimeZoneDateTimeFormatter(timezoneId: string): Intl.DateTimeFormat {
   if (!formatter) {
     formatter = new Intl.DateTimeFormat('en-US', {
       timeZone: timezoneId,
+      // the era tells years before 1 AD apart (en-US prints "501 BC" for year -500)
+      era: 'short',
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
@@ -45,13 +49,17 @@ function parseDateTimeComponents(
     }
   }
 
+  const read = (type: string) => parseInt(values.get(type) ?? 'NaN', 10);
+  const year = read('year');
+
   return {
-    year: parseInt(values.get('year') ?? '0', 10),
-    month: parseInt(values.get('month') ?? '0', 10),
-    day: parseInt(values.get('day') ?? '0', 10),
-    hour: parseInt(values.get('hour') ?? '0', 10),
-    minute: parseInt(values.get('minute') ?? '0', 10),
-    second: parseInt(values.get('second') ?? '0', 10) + date.getUTCMilliseconds() / 1000,
+    // astronomical year numbering: 1 BC is year 0, 2 BC is year -1
+    year: values.get('era') === 'BC' ? 1 - year : year,
+    month: read('month'),
+    day: read('day'),
+    hour: read('hour'),
+    minute: read('minute'),
+    second: read('second') + date.getUTCMilliseconds() / 1000,
   };
 }
 
@@ -61,9 +69,9 @@ function getOffsetHoursFromComponents(
 ): number {
   const wholeSeconds = Math.floor(components.second);
   const milliseconds = Math.round((components.second - wholeSeconds) * 1000);
-  const zonedTimestamp = Date.UTC(
+  const zonedTimestamp = utcTimestamp(
     components.year,
-    components.month - 1,
+    components.month,
     components.day,
     components.hour,
     components.minute,
@@ -76,7 +84,14 @@ function getOffsetHoursFromComponents(
 
 /**
  * Calculate Julian Day from calendar date and time
- * @param year - 4-digit year
+ *
+ * The date is read in the proleptic Gregorian calendar, the calendar of
+ * JavaScript Date and Temporal (ISO 8601), for every year. NREL spa.c switches
+ * to the Julian calendar before 15 October 1582, which would put the dates of
+ * a JavaScript Date 10 or more days off there; pass prolepticGregorian =
+ * false for that behaviour.
+ *
+ * @param year - Astronomical year (1 BC is 0)
  * @param month - Month (1-12)
  * @param day - Day of month (1-31)
  * @param hour - Hour (0-24)
@@ -84,6 +99,9 @@ function getOffsetHoursFromComponents(
  * @param second - Second (0-59.999...)
  * @param deltaUt1 - Fractional second difference between UTC and UT
  * @param timezone - Timezone offset in hours (negative west of Greenwich)
+ * @param prolepticGregorian - true (default): Gregorian calendar for every
+ *   year, as JavaScript Date. false: Julian calendar before 15 October 1582,
+ *   as NREL spa.c and Meeus.
  * @returns Julian Day number
  */
 export function julianDay(
@@ -94,7 +112,8 @@ export function julianDay(
   minute: number,
   second: number,
   deltaUt1: number,
-  timezone: number
+  timezone: number,
+  prolepticGregorian = true
 ): number {
   let y = year;
   let m = month;
@@ -113,7 +132,7 @@ export function julianDay(
     dayDecimal -
     1524.5;
 
-  if (jd > 2299160.0) {
+  if (prolepticGregorian || jd > 2299160.0) {
     const a = Math.floor(y / 100);
     jd += 2 - a + Math.floor(a / 4);
   }
@@ -160,26 +179,21 @@ export function julianEphemerisMillennium(jce: number): number {
 
 /**
  * Extract date components from a JavaScript Date object
- * Returns components in local time
+ * Returns components in the runtime's local time
  */
-export function extractLocalDateComponents(date: Date): {
-  year: number;
-  month: number;
-  day: number;
-  hour: number;
-  minute: number;
-  second: number;
-  timezone: number;
-} {
-  return {
+export function extractLocalDateComponents(date: Date): DateTimeComponents & { timezone: number } {
+  const components = {
     year: date.getFullYear(),
     month: date.getMonth() + 1,
     day: date.getDate(),
     hour: date.getHours(),
     minute: date.getMinutes(),
     second: date.getSeconds() + date.getMilliseconds() / 1000,
-    timezone: -date.getTimezoneOffset() / 60,
   };
+
+  // Not -getTimezoneOffset() / 60: that is in whole minutes, and historical
+  // offsets such as Amsterdam's +00:19:32 in 1910 have seconds.
+  return { ...components, timezone: getOffsetHoursFromComponents(date, components) };
 }
 
 /**
@@ -214,19 +228,6 @@ export function extractTimeZoneDateComponents(
 }
 
 /**
- * Get the UTC offset in hours for an IANA timezone at a specific instant
- */
-export function getTimeZoneOffsetHours(
-  date: Date,
-  timezoneId: string
-): number {
-  return getOffsetHoursFromComponents(
-    date,
-    extractTimeZoneDateComponents(date, timezoneId)
-  );
-}
-
-/**
  * Resolve the calendar date/time context used by SPA calculations.
  * Explicit numeric offsets take precedence over timezone IDs.
  */
@@ -250,31 +251,13 @@ export function resolveDateTimeComponents(
         timezone: getOffsetHoursFromComponents(date, components),
       };
     } catch {
-      // Fall back to the runtime's local timezone if the IANA timezone ID is invalid.
+      // An unknown IANA timezone ID is an invalid input: NaN fails validation,
+      // so the caller gets null instead of a time in the runtime's timezone.
+      return {
+        year: NaN, month: NaN, day: NaN, hour: NaN, minute: NaN, second: NaN, timezone: NaN,
+      };
     }
   }
 
   return extractLocalDateComponents(date);
-}
-
-/**
- * Extract date components from a JavaScript Date object
- * Returns components in UTC
- */
-export function extractUTCDateComponents(date: Date): {
-  year: number;
-  month: number;
-  day: number;
-  hour: number;
-  minute: number;
-  second: number;
-} {
-  return {
-    year: date.getUTCFullYear(),
-    month: date.getUTCMonth() + 1,
-    day: date.getUTCDate(),
-    hour: date.getUTCHours(),
-    minute: date.getUTCMinutes(),
-    second: date.getUTCSeconds() + date.getUTCMilliseconds() / 1000,
-  };
 }

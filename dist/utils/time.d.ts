@@ -2,12 +2,10 @@
  * Time conversion utilities for Solar Position Algorithm
  */
 /**
- * Convert day fraction to local hour
- * @param dayfrac - Day fraction (0-1)
- * @param timezone - Timezone offset in hours
- * @returns Local hour (0-24)
+ * Milliseconds since the epoch of a UTC calendar date and time.
+ * Unlike Date.UTC, years 0 to 99 are not moved to 1900 to 1999.
  */
-export declare function dayfracToLocalHr(dayfrac: number, timezone: number): number;
+export declare function utcTimestamp(year: number, month: number, day: number, hour?: number, minute?: number, second?: number, millisecond?: number): number;
 /**
  * Convert fractional hours to Date object
  * @param year - Local calendar year for the calculated sun time
@@ -18,10 +16,4 @@ export declare function dayfracToLocalHr(dayfrac: number, timezone: number): num
  * @returns Date object representing the time
  */
 export declare function fractionalHourToDate(year: number, month: number, day: number, fractionalHour: number, timezone: number): Date;
-/**
- * Convert fractional hours to time string (HH:MM:SS.mmm)
- * @param fractionalHour - Hour as fractional value (0-24)
- * @returns Formatted time string
- */
-export declare function fractionalHourToString(fractionalHour: number): string;
 //# sourceMappingURL=time.d.ts.map

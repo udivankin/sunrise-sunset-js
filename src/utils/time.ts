@@ -2,16 +2,24 @@
  * Time conversion utilities for Solar Position Algorithm
  */
 
-import { limitZero2one } from './math';
 
 /**
- * Convert day fraction to local hour
- * @param dayfrac - Day fraction (0-1)
- * @param timezone - Timezone offset in hours
- * @returns Local hour (0-24)
+ * Milliseconds since the epoch of a UTC calendar date and time.
+ * Unlike Date.UTC, years 0 to 99 are not moved to 1900 to 1999.
  */
-export function dayfracToLocalHr(dayfrac: number, timezone: number): number {
-  return 24.0 * limitZero2one(dayfrac + timezone / 24.0);
+export function utcTimestamp(
+  year: number,
+  month: number,
+  day: number,
+  hour = 0,
+  minute = 0,
+  second = 0,
+  millisecond = 0
+): number {
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  date.setUTCHours(hour, minute, second, millisecond);
+  return date.getTime();
 }
 
 /**
@@ -30,39 +38,12 @@ export function fractionalHourToDate(
   fractionalHour: number,
   timezone: number
 ): Date {
-  if (!isFinite(fractionalHour)) {
+  if (!Number.isFinite(fractionalHour)) {
     return new Date(NaN);
   }
 
-  const localMidnightUtc = Date.UTC(year, month - 1, day, 0, 0, 0, 0);
+  const localMidnightUtc = utcTimestamp(year, month, day);
   const utcMilliseconds = Math.round((fractionalHour - timezone) * 3600000);
 
   return new Date(localMidnightUtc + utcMilliseconds);
-}
-
-/**
- * Convert fractional hours to time string (HH:MM:SS.mmm)
- * @param fractionalHour - Hour as fractional value (0-24)
- * @returns Formatted time string
- */
-export function fractionalHourToString(fractionalHour: number): string {
-  if (fractionalHour < 0 || !isFinite(fractionalHour)) {
-    return 'N/A';
-  }
-
-  const totalSec = Math.round(fractionalHour * 3600);
-  const H = Math.floor(totalSec / 3600);
-  const rem = totalSec - H * 3600;
-  const M = Math.floor(rem / 60);
-  const S = rem - M * 60;
-  const ms = Math.round(
-    (fractionalHour * 3600 - Math.floor(fractionalHour * 3600)) * 1000
-  );
-
-  return (
-    `${H.toString().padStart(2, '0')}:` +
-    `${M.toString().padStart(2, '0')}:` +
-    `${S.toString().padStart(2, '0')}.` +
-    `${ms.toString().padStart(3, '0')}`
-  );
 }

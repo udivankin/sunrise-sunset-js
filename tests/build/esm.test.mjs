@@ -1,19 +1,9 @@
 import { test } from 'node:test';
-import assert from 'node:assert';
-import {
-  getSunrise,
-  getSunset,
-  getSolarNoon,
-  getSolarPosition,
-  getTwilight,
-  getSunTimes
-} from '../../dist/index.js';
+import { createRequire } from 'node:module';
+import * as lib from '../../dist/index.js';
 
-test('SunriseSunsetJS library (ESM) should have all exported methods', () => {
-  assert.strictEqual(typeof getSunrise, 'function');
-  assert.strictEqual(typeof getSunset, 'function');
-  assert.strictEqual(typeof getSolarNoon, 'function');
-  assert.strictEqual(typeof getSolarPosition, 'function');
-  assert.strictEqual(typeof getTwilight, 'function');
-  assert.strictEqual(typeof getSunTimes, 'function');
+const { checkMain } = createRequire(import.meta.url)('./shared.cjs');
+
+test('ESM bundle computes sun times and positions', () => {
+  checkMain(lib);
 });

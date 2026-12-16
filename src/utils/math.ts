@@ -22,24 +22,8 @@ export function rad2deg(radians: number): number {
  * Limit degrees to 0-360 range
  */
 export function limitDegrees(degrees: number): number {
-  let limited = degrees / 360.0;
-  limited = 360.0 * (limited - Math.floor(limited));
-  if (limited < 0) {
-    limited += 360.0;
-  }
-  return limited;
-}
-
-/**
- * Limit degrees to 0-180 range
- */
-export function limitDegrees180(degrees: number): number {
-  let limited = degrees / 180.0;
-  limited = 180.0 * (limited - Math.floor(limited));
-  if (limited < 0) {
-    limited += 180.0;
-  }
-  return limited;
+  const limited = degrees / 360.0;
+  return 360.0 * (limited - Math.floor(limited));
 }
 
 /**
@@ -47,24 +31,16 @@ export function limitDegrees180(degrees: number): number {
  */
 export function limitDegrees180pm(degrees: number): number {
   let limited = degrees / 360.0;
+  // x - floor(x) is in [0, 1), so only the upper half needs moving down
   limited = 360.0 * (limited - Math.floor(limited));
-  if (limited < -180.0) {
-    limited += 360.0;
-  } else if (limited > 180.0) {
-    limited -= 360.0;
-  }
-  return limited;
+  return limited > 180.0 ? limited - 360.0 : limited;
 }
 
 /**
  * Limit value to 0-1 range (fractional day)
  */
 export function limitZero2one(value: number): number {
-  let limited = value - Math.floor(value);
-  if (limited < 0) {
-    limited += 1.0;
-  }
-  return limited;
+  return value - Math.floor(value);
 }
 
 /**

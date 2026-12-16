@@ -60,20 +60,22 @@ describe('SunriseSunsetJS library', () => {
   it('should return correct solar noon time', () => {
     const result = getSolarNoon(51.5074, -0.1278, new Date("2024-06-21T12:00:00Z"));
     expect(result).not.toBeNull();
-    // Solar noon in London on summer solstice is around 13:00 BST (12:00 UTC)
-    expect(result!.getUTCHours()).toBeGreaterThanOrEqual(11);
-    expect(result!.getUTCHours()).toBeLessThanOrEqual(13);
+    // 12:00 UTC + 0.51 min for the longitude + 1.7 min equation of time
+    expect(Math.abs(result!.getTime() - Date.parse('2024-06-21T12:02:13Z'))).toBeLessThan(15000);
+    // the sun is exactly on the meridian then
+    const position = getSolarPosition(51.5074, -0.1278, result!)!;
+    expect(Math.abs(((position.hourAngle + 180) % 360) - 180)).toBeLessThan(0.001);
   });
 
   it('should return valid solar position', () => {
-    const result = getSolarPosition(51.5074, -0.1278, new Date("2024-06-21T12:00:00Z"));
+    const result = getSolarPosition(51.5074, -0.1278, new Date("2024-06-21T12:00:00Z"), { pressure: 0 });
     expect(result).not.toBeNull();
-    expect(result!.zenith).toBeGreaterThan(0);
-    expect(result!.zenith).toBeLessThan(180);
-    expect(result!.azimuth).toBeGreaterThanOrEqual(0);
-    expect(result!.azimuth).toBeLessThan(360);
-    expect(result!.elevation).toBeGreaterThan(-90);
-    expect(result!.elevation).toBeLessThan(90);
+    // two minutes before the solstice noon: at the declination's peak, due south
+    expect(result!.declination).toBeCloseTo(23.44, 2);
+    expect(result!.elevation).toBeCloseTo(90 - 51.5074 + result!.declination, 1);
+    expect(result!.zenith).toBeCloseTo(90 - result!.elevation, 10);
+    expect(Math.abs(result!.azimuth - 180)).toBeLessThan(2);
+    expect(result!.azimuthAstro).toBeCloseTo((result!.azimuth + 180) % 360, 10);
   });
 
   it('should return twilight times', () => {
@@ -87,8 +89,20 @@ describe('SunriseSunsetJS library', () => {
     expect(result!.astronomicalDawn).not.toBeNull();
     expect(result!.astronomicalDusk).not.toBeNull();
     
-    // Dawn should be before dusk
-    expect(result!.civilDawn!.getTime()).toBeLessThan(result!.civilDusk!.getTime());
+    // Each band nests inside the next, around solar noon
+    const order = [
+      result!.astronomicalDawn, result!.nauticalDawn, result!.civilDawn,
+      result!.blueHour.morning.start, result!.goldenHour.morning.start, result!.goldenHour.morning.end,
+      getSolarNoon(51.5074, -0.1278, new Date("2024-03-21T12:00:00Z")),
+      result!.goldenHour.evening.start, result!.goldenHour.evening.end, result!.blueHour.evening.end,
+      result!.civilDusk, result!.nauticalDusk, result!.astronomicalDusk,
+    ].map((date) => date!.getTime());
+    for (let i = 1; i < order.length; i++) {
+      expect(order[i - 1]).toBeLessThan(order[i]);
+    }
+    // and golden/blue hour meet at sunrise and sunset
+    expect(result!.blueHour.morning.end).toEqual(result!.goldenHour.morning.start);
+    expect(result!.blueHour.evening.start).toEqual(result!.goldenHour.evening.end);
   });
 
   it('should return all sun times in one call', () => {
@@ -249,8 +263,8 @@ describe('polar day and night', () => {
         }
         expect(dawn).not.toBeNull();
         expect(dusk).not.toBeNull();
-        expect(Math.abs(dawn!.getTime() - Date.parse(expected[0]))).toBeLessThan(60000);
-        expect(Math.abs(dusk!.getTime() - Date.parse(expected[1]))).toBeLessThan(60000);
+        expect(Math.abs(dawn!.getTime() - Date.parse(expected[0]))).toBeLessThan(15000);
+        expect(Math.abs(dusk!.getTime() - Date.parse(expected[1]))).toBeLessThan(15000);
         expect(dawn!.getTime()).toBeLessThan(noon);
         expect(noon).toBeLessThan(dusk!.getTime());
       }
@@ -301,15 +315,19 @@ describe('polar day and night', () => {
     }
   });
 
-  it('leaves non-polar results untouched', () => {
+  it('leaves non-polar results as they were (to the second)', () => {
+    // v3.3.2 results. Since then delta T is no longer counted twice (about 0.2 s), and
+    // twilight is solved like sunrise instead of with the noon declination (about 6 s here).
     const date = new Date('2026-12-21T12:00:00Z');
     const times = getSunTimes(51.5074, -0.1278, date, UTC);
+    const near = (actual: Date | null, expected: string, ms: number) =>
+      expect(Math.abs(actual!.getTime() - Date.parse(expected)), expected).toBeLessThan(ms);
 
-    expect(times.sunrise!.toISOString()).toBe('2026-12-21T08:03:43.968Z');
-    expect(times.solarNoon!.toISOString()).toBe('2026-12-21T11:58:34.713Z');
-    expect(times.sunset!.toISOString()).toBe('2026-12-21T15:53:25.078Z');
-    expect(times.twilight!.civilDawn!.toISOString()).toBe('2026-12-21T07:23:29.607Z');
-    expect(times.twilight!.civilDusk!.toISOString()).toBe('2026-12-21T16:33:39.819Z');
+    near(times.sunrise, '2026-12-21T08:03:43.968Z', 1000);
+    near(times.solarNoon, '2026-12-21T11:58:34.713Z', 1000);
+    near(times.sunset, '2026-12-21T15:53:25.078Z', 1000);
+    near(times.twilight!.civilDawn, '2026-12-21T07:23:29.607Z', 10000);
+    near(times.twilight!.civilDusk, '2026-12-21T16:33:39.819Z', 10000);
   });
 });
 

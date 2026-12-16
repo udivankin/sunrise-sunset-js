@@ -1,89 +1,105 @@
-import { SpaOptions } from './types';
-declare global {
-    namespace Temporal {
-        interface Instant {
-            readonly epochMilliseconds: number;
-            toZonedDateTimeISO(timeZone: string): ZonedDateTime;
-            toString(options?: unknown): string;
-        }
-        interface PlainDate {
-            readonly year: number;
-            readonly month: number;
-            readonly day: number;
-            toPlainDateTime(time?: PlainTimeLike): PlainDateTime;
-        }
-        interface PlainDateTime {
-            readonly year: number;
-            readonly month: number;
-            readonly day: number;
-            readonly hour: number;
-            readonly minute: number;
-            readonly second: number;
-            readonly millisecond: number;
-            toZonedDateTime(timeZone: string): ZonedDateTime;
-        }
-        interface PlainTime {
-            readonly hour: number;
-            readonly minute: number;
-            readonly second: number;
-            readonly millisecond: number;
-            toString(options?: unknown): string;
-        }
-        interface ZonedDateTime {
-            readonly epochMilliseconds: number;
-            readonly timeZoneId?: string;
-            toInstant(): Instant;
-            toPlainDate(): PlainDate;
-            toPlainTime(): PlainTime;
-            toString(options?: unknown): string;
-        }
-    }
+/**
+ * Temporal API for sun times: accepts Temporal dates and returns
+ * Temporal.Instant values. Needs a runtime with native Temporal.
+ *
+ * @module sunrise-sunset-js/temporal
+ */
+import { SpaOptions, SolarPosition } from './types';
+export type { SpaOptions, SolarPosition } from './types';
+/** The global Temporal namespace's type, or undefined when there is none */
+type GlobalTemporal = typeof globalThis extends {
+    Temporal: infer T;
+} ? T : undefined;
+export interface TemporalInstantLike {
+    readonly epochMilliseconds: number;
+    toString(options?: unknown): string;
 }
-interface PlainTimeLike {
-    hour?: number;
-    minute?: number;
-    second?: number;
-    millisecond?: number;
+export interface TemporalZonedDateTimeLike {
+    readonly epochMilliseconds: number;
+    readonly timeZoneId: string;
+    toInstant(): unknown;
+    toPlainDate(): unknown;
+    toString(options?: unknown): string;
 }
-export type TemporalDateInput = Date | Temporal.Instant | Temporal.ZonedDateTime | Temporal.PlainDate | Temporal.PlainDateTime;
+export interface TemporalPlainDateLike {
+    readonly year: number;
+    readonly month: number;
+    readonly day: number;
+    toPlainDateTime(time?: unknown): unknown;
+}
+export interface TemporalPlainDateTimeLike {
+    readonly year: number;
+    readonly month: number;
+    readonly day: number;
+    readonly hour: number;
+    readonly minute: number;
+    readonly second: number;
+    readonly millisecond: number;
+    toZonedDateTime(timeZone: string): unknown;
+}
+type GlobalTemporalType<Name extends string, Fallback> = GlobalTemporal extends {
+    [K in Name]: {
+        prototype: infer T;
+    };
+} ? T : Fallback;
+/** Temporal.Instant, or TemporalInstantLike when the program has no Temporal types */
+export type TemporalInstant = GlobalTemporalType<'Instant', TemporalInstantLike>;
+/** Temporal.ZonedDateTime, or TemporalZonedDateTimeLike when the program has no Temporal types */
+export type TemporalZonedDateTime = GlobalTemporalType<'ZonedDateTime', TemporalZonedDateTimeLike>;
+/** Temporal.PlainDate, or TemporalPlainDateLike when the program has no Temporal types */
+export type TemporalPlainDate = GlobalTemporalType<'PlainDate', TemporalPlainDateLike>;
+/** Temporal.PlainDateTime, or TemporalPlainDateTimeLike when the program has no Temporal types */
+export type TemporalPlainDateTime = GlobalTemporalType<'PlainDateTime', TemporalPlainDateTimeLike>;
+export type TemporalDateInput = Date | TemporalInstant | TemporalZonedDateTime | TemporalPlainDate | TemporalPlainDateTime;
 export type TemporalTwilightTimes = {
-    civilDawn: Temporal.Instant | null;
-    civilDusk: Temporal.Instant | null;
-    nauticalDawn: Temporal.Instant | null;
-    nauticalDusk: Temporal.Instant | null;
-    astronomicalDawn: Temporal.Instant | null;
-    astronomicalDusk: Temporal.Instant | null;
+    civilDawn: TemporalInstant | null;
+    civilDusk: TemporalInstant | null;
+    nauticalDawn: TemporalInstant | null;
+    nauticalDusk: TemporalInstant | null;
+    astronomicalDawn: TemporalInstant | null;
+    astronomicalDusk: TemporalInstant | null;
+    /** See TwilightTimes.goldenHour */
     goldenHour: {
         morning: {
-            start: Temporal.Instant | null;
-            end: Temporal.Instant | null;
+            start: TemporalInstant | null;
+            end: TemporalInstant | null;
         };
         evening: {
-            start: Temporal.Instant | null;
-            end: Temporal.Instant | null;
+            start: TemporalInstant | null;
+            end: TemporalInstant | null;
         };
-    } | null;
+    };
+    /** See TwilightTimes.blueHour */
     blueHour: {
         morning: {
-            start: Temporal.Instant | null;
-            end: Temporal.Instant | null;
+            start: TemporalInstant | null;
+            end: TemporalInstant | null;
         };
         evening: {
-            start: Temporal.Instant | null;
-            end: Temporal.Instant | null;
+            start: TemporalInstant | null;
+            end: TemporalInstant | null;
         };
-    } | null;
+    };
 };
 export type TemporalSunTimes = {
-    sunrise: Temporal.Instant | null;
-    sunset: Temporal.Instant | null;
-    solarNoon: Temporal.Instant | null;
+    sunrise: TemporalInstant | null;
+    sunset: TemporalInstant | null;
+    solarNoon: TemporalInstant | null;
     twilight: TemporalTwilightTimes | null;
 };
-export declare function getSunrise(latitude: number, longitude: number, date?: TemporalDateInput, options?: SpaOptions): Temporal.Instant | null;
-export declare function getSunset(latitude: number, longitude: number, date?: TemporalDateInput, options?: SpaOptions): Temporal.Instant | null;
-export declare function getSolarNoon(latitude: number, longitude: number, date?: TemporalDateInput, options?: SpaOptions): Temporal.Instant | null;
+/** Sunrise of the local day of `date`. See getSunrise in the main entry point. */
+export declare function getSunrise(latitude: number, longitude: number, date?: TemporalDateInput, options?: SpaOptions): TemporalInstant | null;
+/** Sunset of the local day of `date`. See getSunset in the main entry point. */
+export declare function getSunset(latitude: number, longitude: number, date?: TemporalDateInput, options?: SpaOptions): TemporalInstant | null;
+/** Solar noon of the local day of `date`. See getSolarNoon in the main entry point. */
+export declare function getSolarNoon(latitude: number, longitude: number, date?: TemporalDateInput, options?: SpaOptions): TemporalInstant | null;
+/**
+ * Solar position at the instant `date` stands for (a plain date is read at
+ * noon). See getSolarPosition in the main entry point.
+ */
+export declare function getSolarPosition(latitude: number, longitude: number, date?: TemporalDateInput, options?: SpaOptions): SolarPosition | null;
+/** Twilight, golden hour and blue hour of the local day of `date`. See getTwilight in the main entry point. */
 export declare function getTwilight(latitude: number, longitude: number, date?: TemporalDateInput, options?: SpaOptions): TemporalTwilightTimes | null;
+/** All sun times of the local day of `date`. See getSunTimes in the main entry point. */
 export declare function getSunTimes(latitude: number, longitude: number, date?: TemporalDateInput, options?: SpaOptions): TemporalSunTimes;
-export {};
 //# sourceMappingURL=temporal.d.ts.map

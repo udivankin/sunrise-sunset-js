@@ -1857,85 +1857,19 @@ const PE_TERMS = [
 		0
 	]
 ];
-// src/utils/math.ts
-/**
-* Mathematical utility functions for Solar Position Algorithm
-*/
-/**
-* Convert degrees to radians
-*/
-function deg2rad(degrees) {
-	return PI / 180 * degrees;
-}
-/**
-* Convert radians to degrees
-*/
-function rad2deg(radians) {
-	return 180 / PI * radians;
-}
-/**
-* Limit degrees to 0-360 range
-*/
-function limitDegrees(degrees) {
-	let limited = degrees / 360;
-	limited = 360 * (limited - Math.floor(limited));
-	if (limited < 0) limited += 360;
-	return limited;
-}
-/**
-* Limit degrees to 0-180 range
-*/
-function limitDegrees180(degrees) {
-	let limited = degrees / 180;
-	limited = 180 * (limited - Math.floor(limited));
-	if (limited < 0) limited += 180;
-	return limited;
-}
-/**
-* Limit degrees to -180 to +180 range
-*/
-function limitDegrees180pm(degrees) {
-	let limited = degrees / 360;
-	limited = 360 * (limited - Math.floor(limited));
-	if (limited < -180) limited += 360;
-	else if (limited > 180) limited -= 360;
-	return limited;
-}
-/**
-* Limit value to 0-1 range (fractional day)
-*/
-function limitZero2one(value) {
-	let limited = value - Math.floor(value);
-	if (limited < 0) limited += 1;
-	return limited;
-}
-/**
-* Calculate third-order polynomial: ((a*x + b)*x + c)*x + d
-*/
-function thirdOrderPolynomial(a, b, c, d, x) {
-	return ((a * x + b) * x + c) * x + d;
-}
-/**
-* Limit minutes to -20 to 20 range (for equation of time)
-*/
-function limitMinutes(minutes) {
-	let limited = minutes;
-	if (limited < -20) limited += 1440;
-	else if (limited > 20) limited -= 1440;
-	return limited;
-}
 // src/utils/time.ts
 /**
 * Time conversion utilities for Solar Position Algorithm
 */
 /**
-* Convert day fraction to local hour
-* @param dayfrac - Day fraction (0-1)
-* @param timezone - Timezone offset in hours
-* @returns Local hour (0-24)
+* Milliseconds since the epoch of a UTC calendar date and time.
+* Unlike Date.UTC, years 0 to 99 are not moved to 1900 to 1999.
 */
-function dayfracToLocalHr(dayfrac, timezone) {
-	return 24 * limitZero2one(dayfrac + timezone / 24);
+function utcTimestamp(year, month, day, hour = 0, minute = 0, second = 0, millisecond = 0) {
+	const date = /* @__PURE__ */ new Date(0);
+	date.setUTCFullYear(year, month - 1, day);
+	date.setUTCHours(hour, minute, second, millisecond);
+	return date.getTime();
 }
 /**
 * Convert fractional hours to Date object
@@ -1947,18 +1881,22 @@ function dayfracToLocalHr(dayfrac, timezone) {
 * @returns Date object representing the time
 */
 function fractionalHourToDate(year, month, day, fractionalHour, timezone) {
-	if (!isFinite(fractionalHour)) return /* @__PURE__ */ new Date(NaN);
-	const localMidnightUtc = Date.UTC(year, month - 1, day, 0, 0, 0, 0);
+	if (!Number.isFinite(fractionalHour)) return /* @__PURE__ */ new Date(NaN);
+	const localMidnightUtc = utcTimestamp(year, month, day);
 	const utcMilliseconds = Math.round((fractionalHour - timezone) * 36e5);
 	return new Date(localMidnightUtc + utcMilliseconds);
 }
 // src/utils/date.ts
+/**
+* Date and Julian day calculation utilities for Solar Position Algorithm
+*/
 const timeZoneDateTimeFormatters = /* @__PURE__ */ new Map();
 function getTimeZoneDateTimeFormatter(timezoneId) {
 	let formatter = timeZoneDateTimeFormatters.get(timezoneId);
 	if (!formatter) {
 		formatter = new Intl.DateTimeFormat("en-US", {
 			timeZone: timezoneId,
+			era: "short",
 			year: "numeric",
 			month: "2-digit",
 			day: "2-digit",
@@ -1974,23 +1912,32 @@ function getTimeZoneDateTimeFormatter(timezoneId) {
 function parseDateTimeComponents(date, formatter) {
 	const values = /* @__PURE__ */ new Map();
 	for (const part of formatter.formatToParts(date)) if (part.type !== "literal") values.set(part.type, part.value);
+	const read = (type) => parseInt(values.get(type) ?? "NaN", 10);
+	const year = read("year");
 	return {
-		year: parseInt(values.get("year") ?? "0", 10),
-		month: parseInt(values.get("month") ?? "0", 10),
-		day: parseInt(values.get("day") ?? "0", 10),
-		hour: parseInt(values.get("hour") ?? "0", 10),
-		minute: parseInt(values.get("minute") ?? "0", 10),
-		second: parseInt(values.get("second") ?? "0", 10) + date.getUTCMilliseconds() / 1e3
+		year: values.get("era") === "BC" ? 1 - year : year,
+		month: read("month"),
+		day: read("day"),
+		hour: read("hour"),
+		minute: read("minute"),
+		second: read("second") + date.getUTCMilliseconds() / 1e3
 	};
 }
 function getOffsetHoursFromComponents(date, components) {
 	const wholeSeconds = Math.floor(components.second);
 	const milliseconds = Math.round((components.second - wholeSeconds) * 1e3);
-	return (Date.UTC(components.year, components.month - 1, components.day, components.hour, components.minute, wholeSeconds, milliseconds) - date.getTime()) / 36e5;
+	return (utcTimestamp(components.year, components.month, components.day, components.hour, components.minute, wholeSeconds, milliseconds) - date.getTime()) / 36e5;
 }
 /**
 * Calculate Julian Day from calendar date and time
-* @param year - 4-digit year
+*
+* The date is read in the proleptic Gregorian calendar, the calendar of
+* JavaScript Date and Temporal (ISO 8601), for every year. NREL spa.c switches
+* to the Julian calendar before 15 October 1582, which would put the dates of
+* a JavaScript Date 10 or more days off there; pass prolepticGregorian =
+* false for that behaviour.
+*
+* @param year - Astronomical year (1 BC is 0)
 * @param month - Month (1-12)
 * @param day - Day of month (1-31)
 * @param hour - Hour (0-24)
@@ -1998,9 +1945,12 @@ function getOffsetHoursFromComponents(date, components) {
 * @param second - Second (0-59.999...)
 * @param deltaUt1 - Fractional second difference between UTC and UT
 * @param timezone - Timezone offset in hours (negative west of Greenwich)
+* @param prolepticGregorian - true (default): Gregorian calendar for every
+*   year, as JavaScript Date. false: Julian calendar before 15 October 1582,
+*   as NREL spa.c and Meeus.
 * @returns Julian Day number
 */
-function julianDay(year, month, day, hour, minute, second, deltaUt1, timezone) {
+function julianDay(year, month, day, hour, minute, second, deltaUt1, timezone, prolepticGregorian = true) {
 	let y = year;
 	let m = month;
 	const dayDecimal = day + (hour - timezone + (minute + (second + deltaUt1) / 60) / 60) / 24;
@@ -2009,7 +1959,7 @@ function julianDay(year, month, day, hour, minute, second, deltaUt1, timezone) {
 		y--;
 	}
 	let jd = Math.floor(365.25 * (y + 4716)) + Math.floor(30.6001 * (m + 1)) + dayDecimal - 1524.5;
-	if (jd > 2299160) {
+	if (prolepticGregorian || jd > 2299160) {
 		const a = Math.floor(y / 100);
 		jd += 2 - a + Math.floor(a / 4);
 	}
@@ -2050,17 +2000,20 @@ function julianEphemerisMillennium(jce) {
 }
 /**
 * Extract date components from a JavaScript Date object
-* Returns components in local time
+* Returns components in the runtime's local time
 */
 function extractLocalDateComponents(date) {
-	return {
+	const components = {
 		year: date.getFullYear(),
 		month: date.getMonth() + 1,
 		day: date.getDate(),
 		hour: date.getHours(),
 		minute: date.getMinutes(),
-		second: date.getSeconds() + date.getMilliseconds() / 1e3,
-		timezone: -date.getTimezoneOffset() / 60
+		second: date.getSeconds() + date.getMilliseconds() / 1e3
+	};
+	return {
+		...components,
+		timezone: getOffsetHoursFromComponents(date, components)
 	};
 }
 /**
@@ -2100,8 +2053,70 @@ function resolveDateTimeComponents(date, timezone, timezoneId) {
 			...components,
 			timezone: getOffsetHoursFromComponents(date, components)
 		};
-	} catch {}
+	} catch {
+		return {
+			year: NaN,
+			month: NaN,
+			day: NaN,
+			hour: NaN,
+			minute: NaN,
+			second: NaN,
+			timezone: NaN
+		};
+	}
 	return extractLocalDateComponents(date);
+}
+// src/utils/math.ts
+/**
+* Mathematical utility functions for Solar Position Algorithm
+*/
+/**
+* Convert degrees to radians
+*/
+function deg2rad(degrees) {
+	return PI / 180 * degrees;
+}
+/**
+* Convert radians to degrees
+*/
+function rad2deg(radians) {
+	return 180 / PI * radians;
+}
+/**
+* Limit degrees to 0-360 range
+*/
+function limitDegrees(degrees) {
+	const limited = degrees / 360;
+	return 360 * (limited - Math.floor(limited));
+}
+/**
+* Limit degrees to -180 to +180 range
+*/
+function limitDegrees180pm(degrees) {
+	let limited = degrees / 360;
+	limited = 360 * (limited - Math.floor(limited));
+	return limited > 180 ? limited - 360 : limited;
+}
+/**
+* Limit value to 0-1 range (fractional day)
+*/
+function limitZero2one(value) {
+	return value - Math.floor(value);
+}
+/**
+* Calculate third-order polynomial: ((a*x + b)*x + c)*x + d
+*/
+function thirdOrderPolynomial(a, b, c, d, x) {
+	return ((a * x + b) * x + c) * x + d;
+}
+/**
+* Limit minutes to -20 to 20 range (for equation of time)
+*/
+function limitMinutes(minutes) {
+	let limited = minutes;
+	if (limited < -20) limited += 1440;
+	else if (limited > 20) limited -= 1440;
+	return limited;
 }
 // src/calculations/earth.ts
 /**
@@ -2486,47 +2501,50 @@ function surfaceIncidenceAngle(zenith, azimuthAstro, azimuthRotation, slope) {
 // src/calculations/rts.ts
 /**
 * Sunrise, Transit, and Sunset (RTS) calculations for Solar Position Algorithm
-* Handles high-latitude edge cases (polar day/night)
+*
+* Follows NREL SPA (Reda & Andreas, TP-560-34302, Appendix A.2) for the
+* three-day right ascension / declination table, the interpolation and the
+* altitude formula. Two things differ from the single correction step of the
+* paper, so that the results stay valid at high latitudes and for any
+* altitude (twilight, golden hour, blue hour):
+*
+* - The transit is refined until it converges and is kept on the requested
+*   local day. Rise and set are then searched around that same transit.
+* - Rise and set are solved with a bracketed Newton iteration: the rise lies
+*   between the previous lower culmination and the transit, the set between
+*   the transit and the next lower culmination. An event that does not exist
+*   on that side (polar day, polar night, the first or last day of either) is
+*   reported as missing instead of being extrapolated.
 */
 /**
-* Calculate sun hour angle at rise/set for a given zenith
+* Calculate sun hour angle at rise/set for a given altitude
 * @param latitude - Observer latitude in degrees
-* @param deltaZero - Geocentric declination at noon in degrees
-* @param h0Prime - Zenith angle for rise/set (negative of elevation at horizon)
-* @returns Hour angle in degrees, or INVALID_VALUE if sun doesn't rise/set (polar day/night)
+* @param deltaZero - Geocentric declination in degrees
+* @param h0Prime - Altitude of the event in degrees (negative below the horizon)
+* @returns Hour angle in degrees (0-180), or INVALID_VALUE if the sun does not
+*   reach that altitude at this declination
 */
 function sunHourAngleAtRiseSet(latitude, deltaZero, h0Prime) {
 	const latitudeRad = deg2rad(latitude);
 	const deltaZeroRad = deg2rad(deltaZero);
 	const argument = (Math.sin(deg2rad(h0Prime)) - Math.sin(latitudeRad) * Math.sin(deltaZeroRad)) / (Math.cos(latitudeRad) * Math.cos(deltaZeroRad));
-	if (Math.abs(argument) <= 1) return limitDegrees180(rad2deg(Math.acos(argument)));
+	if (Math.abs(argument) <= 1) return rad2deg(Math.acos(argument));
 	return INVALID_VALUE;
 }
 /**
 * Calculate approximate sun transit time
-* @param alphaZero - Right ascension at noon in degrees
+* @param alphaZero - Right ascension at 0h TT of the day, in degrees
 * @param longitude - Observer longitude in degrees
-* @param nu - Greenwich sidereal time in degrees
-* @returns Approximate transit time as day fraction
+* @param nu - Greenwich sidereal time at 0h UT of the day, in degrees
+* @returns Approximate transit time as day fraction (not wrapped)
 */
 function approxSunTransitTime(alphaZero, longitude, nu) {
 	return (alphaZero - longitude - nu) / 360;
 }
 /**
-* Calculate approximate sunrise and sunset times
-* @param mRts - Array to store [transit, rise, set] day fractions (modified in place)
-* @param h0 - Hour angle at rise/set in degrees
-*/
-function approxSunRiseAndSet(mRts, h0) {
-	const h0Dfrac = h0 / 360;
-	mRts[0] = limitZero2one(mRts[0]);
-	mRts[1] = mRts[0] - h0Dfrac;
-	mRts[2] = mRts[0] + h0Dfrac;
-}
-/**
-* Calculate interpolated alpha or delta for RTS
+* Interpolate alpha or delta from the three-day table (A.2.10)
 * @param ad - Array of [yesterday, today, tomorrow] values
-* @param n - Interpolation factor
+* @param n - Day fraction from 0h TT of today
 * @returns Interpolated value
 */
 function rtsAlphaDeltaPrime(ad, n) {
@@ -2537,10 +2555,10 @@ function rtsAlphaDeltaPrime(ad, n) {
 	return ad[1] + n * (a + b + (b - a) * n) / 2;
 }
 /**
-* Calculate sun altitude for RTS
+* Calculate sun altitude for RTS (A.2.13)
 * @param latitude - Observer latitude in degrees
-* @param deltaPrime - Topocentric declination in degrees
-* @param hPrime - Topocentric hour angle in degrees
+* @param deltaPrime - Declination in degrees
+* @param hPrime - Local hour angle in degrees
 * @returns Sun altitude in degrees
 */
 function rtsSunAltitude(latitude, deltaPrime, hPrime) {
@@ -2549,21 +2567,7 @@ function rtsSunAltitude(latitude, deltaPrime, hPrime) {
 	return rad2deg(Math.asin(Math.sin(latitudeRad) * Math.sin(deltaPrimeRad) + Math.cos(latitudeRad) * Math.cos(deltaPrimeRad) * Math.cos(deg2rad(hPrime))));
 }
 /**
-* Calculate refined sunrise or sunset time
-* @param mRts - Array of [transit, rise, set] day fractions
-* @param hRts - Array of sun altitudes at [transit, rise, set]
-* @param deltaPrime - Array of topocentric declinations
-* @param latitude - Observer latitude in degrees
-* @param hPrime - Array of topocentric hour angles
-* @param h0Prime - Target elevation at horizon
-* @param sun - SunState indicating which time to calculate
-* @returns Refined day fraction for the requested sun state
-*/
-function sunRiseAndSet(mRts, hRts, deltaPrime, latitude, hPrime, h0Prime, sun) {
-	return mRts[sun] + (hRts[sun] - h0Prime) / (360 * Math.cos(deg2rad(deltaPrime[sun])) * Math.cos(deg2rad(latitude)) * Math.sin(deg2rad(hPrime[sun])));
-}
-/**
-* Calculate equation of time
+* Calculate equation of time (A.1)
 * @param m - Sun mean longitude in degrees
 * @param alpha - Geocentric right ascension in degrees
 * @param delPsi - Nutation in longitude in degrees
@@ -2574,91 +2578,154 @@ function equationOfTime(m, alpha, delPsi, epsilon) {
 	return limitMinutes(4 * (m - .0057183 - alpha + delPsi * Math.cos(deg2rad(epsilon))));
 }
 /**
-* Calculate equation of time and sun rise/transit/set times
-* This is the main RTS calculation function that handles high-latitude cases
-* 
-* @param spa - SPA data object with all calculated values
-* @param calculateRaDec - Function to calculate RA and Dec for a given Julian Day
-* @returns RTS calculation results
+* Sun altitude, hour angle and declination at a day fraction of the RTS day
+* (A.2.8 to A.2.13)
 */
-function calculateEotAndSunRiseTransitSet(spa, calculateRaDec) {
-	const h0Prime = -1 * (SUN_RADIUS + spa.atmosphericRefraction);
-	const sunRtsJd = julianDay(spa.year, spa.month, spa.day, 0, 0, 0, 0, spa.timezone);
-	const nu = calculateRaDec(sunRtsJd, spa.deltaT).nu;
-	const eot = equationOfTime(sunMeanLongitude(spa.jme), spa.alpha, spa.delPsi, spa.epsilon);
+function sunAt(ctx, m) {
+	const nuM = ctx.nu + 360.985647 * m;
+	const n = m + ctx.deltaT / 86400;
+	const alphaPrime = rtsAlphaDeltaPrime(ctx.alpha, n);
+	const declination = rtsAlphaDeltaPrime(ctx.delta, n);
+	const hourAngle = limitDegrees180pm(nuM + ctx.longitude - alphaPrime);
+	return {
+		altitude: rtsSunAltitude(ctx.latitude, declination, hourAngle),
+		hourAngle,
+		declination
+	};
+}
+/** Convergence threshold for day fractions: about 1 ms */
+const DAYFRAC_EPSILON = 1e-8;
+const MAX_ITERATIONS = 50;
+/**
+* Find the sun transit (upper culmination) on the RTS day.
+* @returns Day fraction from local midnight. It lies in [0, 1) unless the day
+*   has no transit at all, which can happen within a few seconds of midnight;
+*   it is then the transit closest to the day.
+*/
+function findSunTransit(ctx) {
+	let m = limitZero2one(approxSunTransitTime(ctx.alpha[1], ctx.longitude, ctx.nu));
+	let wrapped = false;
+	for (let i = 0; i < MAX_ITERATIONS; i++) {
+		let next = m - sunAt(ctx, m).hourAngle / 360;
+		if ((next < 0 || next >= 1) && !wrapped) {
+			next = limitZero2one(next);
+			wrapped = true;
+		}
+		const done = Math.abs(next - m) < DAYFRAC_EPSILON;
+		m = next;
+		if (done) break;
+	}
+	return m;
+}
+/**
+* Solve altitude(m) = target on [lo, hi], where the altitude rises (rising
+* = true) or falls (rising = false) across the interval and the target lies
+* strictly between the altitudes at both ends.
+* Newton steps (the SPA correction of A.2.16) with a bisection fallback.
+*/
+function solveCrossing(ctx, lo, hi, target, rising, start) {
+	let below = rising ? lo : hi;
+	let above = rising ? hi : lo;
+	let m = start > lo && start < hi ? start : (lo + hi) / 2;
+	for (let i = 0; i < MAX_ITERATIONS; i++) {
+		const sun = sunAt(ctx, m);
+		const f = sun.altitude - target;
+		if (f < 0) below = m;
+		else above = m;
+		const slope = 360 * Math.cos(deg2rad(sun.declination)) * Math.cos(deg2rad(ctx.latitude)) * Math.sin(deg2rad(sun.hourAngle));
+		let next = slope !== 0 ? m + f * Math.cos(deg2rad(sun.altitude)) / slope : NaN;
+		const left = Math.min(below, above);
+		const right = Math.max(below, above);
+		if (!(next > left && next < right)) next = (below + above) / 2;
+		if (Math.abs(next - m) < DAYFRAC_EPSILON || right - left < DAYFRAC_EPSILON) return next;
+		m = next;
+	}
+	return m;
+}
+/**
+* Rise and set times for any altitude, around a given transit.
+* @param ctx - RTS context
+* @param transit - Day fraction of the transit, from findSunTransit
+* @param altitude - Geometric altitude of the sun's centre for the event, in
+*   degrees (e.g. -0.8333 for sunrise, -6 for civil twilight)
+* @returns Day fractions from local midnight; null when the sun does not cross
+*   that altitude on that side of the transit. rise < transit < set whenever
+*   both are present.
+*/
+function findRiseAndSet(ctx, transit, altitude) {
+	const top = sunAt(ctx, transit);
+	if (top.altitude <= altitude) return {
+		rise: null,
+		set: null
+	};
+	const h0 = sunHourAngleAtRiseSet(ctx.latitude, top.declination, altitude);
+	const h0Dfrac = h0 === -99999 ? .25 : h0 / 360;
+	const result = {
+		rise: null,
+		set: null
+	};
+	const before = transit - .5;
+	if (sunAt(ctx, before).altitude < altitude) result.rise = solveCrossing(ctx, before, transit, altitude, true, transit - h0Dfrac);
+	const after = transit + .5;
+	if (sunAt(ctx, after).altitude < altitude) result.set = solveCrossing(ctx, transit, after, altitude, false, transit + h0Dfrac);
+	return result;
+}
+/**
+* Build the RTS context: Greenwich sidereal time at 0h UT and the three-day
+* right ascension / declination table at 0h TT (A.2.1 to A.2.2).
+*
+* @param jdMidnight - Julian day of local midnight of the requested day
+* @param deltaT - TT - UT in seconds
+* @param calculateRaDec - Geocentric RA/Dec/sidereal time at a Julian day,
+*   with the given delta T added to get the ephemeris time
+*/
+function createRtsContext(jdMidnight, latitude, longitude, deltaT, calculateRaDec) {
 	const alpha = [];
 	const delta = [];
+	let nu = 0;
 	for (let i = 0; i < 3; i++) {
-		const result = calculateRaDec(sunRtsJd + i - 1, spa.deltaT);
+		const result = calculateRaDec(jdMidnight + i - 1, 0);
 		alpha[i] = result.alpha;
 		delta[i] = result.delta;
+		if (i === 1) nu = result.nu;
 	}
-	const mRts = [];
-	mRts[0] = approxSunTransitTime(alpha[1], spa.longitude, nu);
-	const h0 = sunHourAngleAtRiseSet(spa.latitude, delta[1], h0Prime);
-	const polar = h0 === INVALID_VALUE;
-	if (polar) mRts[0] = limitZero2one(mRts[0]);
-	else approxSunRiseAndSet(mRts, h0);
-	const nuRts = [];
-	const hPrime = [];
-	const alphaPrime = [];
-	const deltaPrime = [];
-	const hRts = [];
-	const rtsCount = polar ? 1 : 3;
-	for (let i = 0; i < rtsCount; i++) {
-		nuRts[i] = nu + 360.985647 * mRts[i];
-		const n = mRts[i] + spa.deltaT / 86400;
-		alphaPrime[i] = rtsAlphaDeltaPrime(alpha, n);
-		deltaPrime[i] = rtsAlphaDeltaPrime(delta, n);
-		hPrime[i] = limitDegrees180pm(nuRts[i] + spa.longitude - alphaPrime[i]);
-		hRts[i] = rtsSunAltitude(spa.latitude, deltaPrime[i], hPrime[i]);
-	}
-	const sta = hRts[0];
-	const suntransit = dayfracToLocalHr(mRts[0] - hPrime[0] / 360, 0);
-	if (polar) return {
-		sunrise: INVALID_VALUE,
-		suntransit,
-		sunset: INVALID_VALUE,
-		srha: INVALID_VALUE,
-		ssha: INVALID_VALUE,
-		sta,
-		eot,
-		deltaTransit: deltaPrime[0]
-	};
-	const srha = hPrime[1];
-	const ssha = hPrime[2];
 	return {
-		sunrise: 24 * sunRiseAndSet(mRts, hRts, deltaPrime, spa.latitude, hPrime, h0Prime, 1),
-		suntransit,
-		sunset: 24 * sunRiseAndSet(mRts, hRts, deltaPrime, spa.latitude, hPrime, h0Prime, 2),
-		srha,
-		ssha,
-		sta,
-		eot,
-		deltaTransit: deltaPrime[0]
+		alpha,
+		delta,
+		nu,
+		latitude,
+		longitude,
+		deltaT
 	};
 }
 /**
-* Calculate sunrise/sunset for a custom zenith angle (for twilight calculations)
-* @param latitude - Observer latitude in degrees
-* @param delta - Sun declination in degrees
-* @param suntransit - Solar noon time in fractional hours
-* @param zenithAngle - Custom zenith angle in degrees
-* @returns Object with sunrise and sunset in fractional hours, or null values for polar cases
+* Calculate sun rise/transit/set times, and rise/set for extra altitudes.
+*
+* @param ctx - RTS context for the requested local day
+* @param atmosphericRefraction - Refraction at the horizon, in degrees
+* @param altitudes - Extra event altitudes in degrees (twilight etc.)
 */
-function calculateCustomZenithTimes(latitude, delta, suntransit, zenithAngle) {
-	const latRad = deg2rad(latitude);
-	const deltaRad = deg2rad(delta);
-	const zenithRad = deg2rad(zenithAngle);
-	const cosH0 = (Math.cos(zenithRad) - Math.sin(latRad) * Math.sin(deltaRad)) / (Math.cos(latRad) * Math.cos(deltaRad));
-	if (cosH0 < -1 || cosH0 > 1) return {
-		sunrise: null,
-		sunset: null
-	};
-	const H0h = rad2deg(Math.acos(cosH0)) / 15;
+function calculateSunRiseTransitSet(ctx, atmosphericRefraction, altitudes = []) {
+	const h0Prime = -1 * (SUN_RADIUS + atmosphericRefraction);
+	const transit = findSunTransit(ctx);
+	const sta = sunAt(ctx, transit).altitude;
+	const toHours = (m) => m === null ? INVALID_VALUE : 24 * m;
+	const main = findRiseAndSet(ctx, transit, h0Prime);
+	const custom = altitudes.map((altitude) => {
+		const times = findRiseAndSet(ctx, transit, altitude);
+		return {
+			rise: toHours(times.rise),
+			set: toHours(times.set)
+		};
+	});
 	return {
-		sunrise: suntransit - H0h,
-		sunset: suntransit + H0h
+		sunrise: toHours(main.rise),
+		suntransit: 24 * transit,
+		sunset: toHours(main.set),
+		srha: main.rise === null ? INVALID_VALUE : sunAt(ctx, main.rise).hourAngle,
+		ssha: main.set === null ? INVALID_VALUE : sunAt(ctx, main.set).hourAngle,
+		sta,
+		custom
 	};
 }
 // src/spa.ts
@@ -2686,6 +2753,7 @@ function createSpaData() {
 		atmosphericRefraction: REFRACTION_CORRECTION,
 		timezoneId: "",
 		function: 3,
+		altitudes: [],
 		jd: 0,
 		jc: 0,
 		jde: 0,
@@ -2724,38 +2792,43 @@ function createSpaData() {
 		srha: 0,
 		ssha: 0,
 		sta: 0,
-		deltaTransit: 0,
 		zenith: 0,
 		azimuthAstro: 0,
 		azimuth: 0,
 		incidence: 0,
 		suntransit: 0,
 		sunrise: 0,
-		sunset: 0
+		sunset: 0,
+		customRiseSet: []
 	};
 }
 /**
-* Validate SPA input values
+* Validate SPA input values (error codes as in NREL spa.c)
+* Every numeric input must be finite: NaN and Infinity fail every range check.
 * @returns 0 if valid, error code otherwise
 */
 function validateInputs(spa) {
-	if (spa.year < -2e3 || spa.year > 6e3) return 1;
-	if (spa.month < 1 || spa.month > 12) return 2;
-	if (spa.day < 1 || spa.day > 31) return 3;
-	if (spa.hour < 0 || spa.hour > 24) return 4;
-	if (spa.minute < 0 || spa.minute > 59) return 5;
-	if (spa.second < 0 || spa.second >= 60) return 6;
-	if (spa.pressure < 0 || spa.pressure > 5e3) return 12;
-	if (spa.temperature <= -273 || spa.temperature > 6e3) return 13;
-	if (spa.deltaUt1 <= -1 || spa.deltaUt1 >= 1) return 17;
+	const finite = Number.isFinite;
+	if (!finite(spa.year) || spa.year < -2e3 || spa.year > 6e3) return 1;
+	if (!finite(spa.month) || spa.month < 1 || spa.month > 12) return 2;
+	if (!finite(spa.day) || spa.day < 1 || spa.day > 31) return 3;
+	if (!finite(spa.hour) || spa.hour < 0 || spa.hour > 24) return 4;
+	if (!finite(spa.minute) || spa.minute < 0 || spa.minute > 59) return 5;
+	if (!finite(spa.second) || spa.second < 0 || spa.second >= 60) return 6;
+	if (!finite(spa.pressure) || spa.pressure < 0 || spa.pressure > 5e3) return 12;
+	if (!finite(spa.temperature) || spa.temperature <= -273 || spa.temperature > 6e3) return 13;
+	if (!finite(spa.deltaUt1) || spa.deltaUt1 <= -1 || spa.deltaUt1 >= 1) return 17;
 	if (spa.hour === 24 && spa.minute > 0) return 5;
 	if (spa.hour === 24 && spa.second > 0) return 6;
-	if (Math.abs(spa.deltaT) > 8e3) return 7;
-	if (Math.abs(spa.timezone) > 18) return 8;
-	if (Math.abs(spa.longitude) > 180) return 9;
-	if (Math.abs(spa.latitude) > 90) return 10;
-	if (Math.abs(spa.atmosphericRefraction) > 5) return 16;
-	if (spa.elevation < -65e5) return 11;
+	if (!finite(spa.deltaT) || Math.abs(spa.deltaT) > 8e3) return 7;
+	if (!finite(spa.timezone) || Math.abs(spa.timezone) > 18) return 8;
+	if (!finite(spa.longitude) || Math.abs(spa.longitude) > 180) return 9;
+	if (!finite(spa.latitude) || Math.abs(spa.latitude) > 90) return 10;
+	if (!finite(spa.atmosphericRefraction) || Math.abs(spa.atmosphericRefraction) > 5) return 16;
+	if (!finite(spa.elevation) || spa.elevation < -65e5) return 11;
+	if (!finite(spa.slope) || Math.abs(spa.slope) > 360) return 14;
+	if (!finite(spa.azimuthRotation) || Math.abs(spa.azimuthRotation) > 360) return 15;
+	if (!spa.altitudes.every((altitude) => finite(altitude) && Math.abs(altitude) <= 90)) return 18;
 	return 0;
 }
 /**
@@ -2837,6 +2910,26 @@ function calculateRaDecForJd(jd, deltaT) {
 function spaCalculate(spa) {
 	const result = validateInputs(spa);
 	if (result !== 0) return result;
+	const wantsPosition = spa.function !== 4;
+	const wantsRts = spa.function === 2 || spa.function === 3 || spa.function === 4;
+	if (wantsPosition) calculateSolarPosition(spa);
+	if (wantsRts) {
+		const rts = calculateSunRiseTransitSet(createRtsContext(julianDay(spa.year, spa.month, spa.day, 0, 0, 0, 0, spa.timezone), spa.latitude, spa.longitude, spa.deltaT, calculateRaDecForJd), spa.atmosphericRefraction, spa.altitudes);
+		spa.sunrise = rts.sunrise;
+		spa.suntransit = rts.suntransit;
+		spa.sunset = rts.sunset;
+		spa.srha = rts.srha;
+		spa.ssha = rts.ssha;
+		spa.sta = rts.sta;
+		spa.customRiseSet = rts.custom;
+	}
+	return 0;
+}
+/**
+* Topocentric solar position at the input time (A.3 to A.16), plus the
+* incidence angle and the equation of time when the function asks for them.
+*/
+function calculateSolarPosition(spa) {
 	spa.jd = julianDay(spa.year, spa.month, spa.day, spa.hour, spa.minute, spa.second, spa.deltaUt1, spa.timezone);
 	calculateGeocentricSunRaAndDec(spa);
 	spa.h = observerHourAngle(spa.nu, spa.longitude, spa.alpha);
@@ -2853,23 +2946,12 @@ function spaCalculate(spa) {
 	spa.azimuthAstro = topocentricAzimuthAngleAstro(spa.hPrime, spa.latitude, spa.deltaPrime);
 	spa.azimuth = topocentricAzimuthAngle(spa.azimuthAstro);
 	if (spa.function === 1 || spa.function === 3) spa.incidence = surfaceIncidenceAngle(spa.zenith, spa.azimuthAstro, spa.azimuthRotation, spa.slope);
-	if (spa.function === 2 || spa.function === 3) {
-		const rts = calculateEotAndSunRiseTransitSet(spa, calculateRaDecForJd);
-		spa.sunrise = rts.sunrise;
-		spa.suntransit = rts.suntransit;
-		spa.sunset = rts.sunset;
-		spa.srha = rts.srha;
-		spa.ssha = rts.ssha;
-		spa.sta = rts.sta;
-		spa.eot = rts.eot;
-		spa.deltaTransit = rts.deltaTransit;
-	}
-	return 0;
+	if (spa.function === 2 || spa.function === 3) spa.eot = equationOfTime(sunMeanLongitude(spa.jme), spa.alpha, spa.delPsi, spa.epsilon);
 }
 /**
 * Initialize SPA data from a Date object and coordinates
 */
-function initSpaFromDate(date, latitude, longitude, options = {}) {
+function initSpaFromDate(date, latitude, longitude, options = {}, spaFunction = 3, altitudes = []) {
 	const spa = createSpaData();
 	const dateTime = resolveDateTimeComponents(date, options.timezone, options.timezoneId);
 	spa.year = dateTime.year;
@@ -2890,7 +2972,8 @@ function initSpaFromDate(date, latitude, longitude, options = {}) {
 	spa.slope = options.slope ?? 0;
 	spa.azimuthRotation = options.azimuthRotation ?? 0;
 	spa.atmosphericRefraction = options.atmosphericRefraction ?? .5667;
-	spa.function = 3;
+	spa.function = spaFunction;
+	spa.altitudes = altitudes;
 	return spa;
 }
 /**
@@ -2898,18 +2981,82 @@ function initSpaFromDate(date, latitude, longitude, options = {}) {
 * Sunrise can be negative: it is then before local midnight, on the day before.
 */
 function isValidSunTime(time) {
-	return time !== -99999 && isFinite(time);
+	return time !== -99999 && Number.isFinite(time);
 }
 // src/index.ts
 /**
+* Event altitudes for twilight, golden hour and blue hour, in degrees.
+* Order matters: see twilightFromSpa.
+*/
+const TWILIGHT_ALTITUDES = [
+	-6,
+	-12,
+	-18,
+	6,
+	-4
+];
+/**
+* Run the SPA for a date. Returns null for invalid input (out of range,
+* NaN, Infinity, an invalid Date or an unknown timezoneId).
+*/
+function runSpa(latitude, longitude, date, options, spaFunction, altitudes = []) {
+	const spa = initSpaFromDate(date, latitude, longitude, options, spaFunction, altitudes);
+	return spaCalculate(spa) === 0 ? spa : null;
+}
+/** Fractional hours of the SPA day as a Date, or null when the event does not exist */
+function spaTimeToDate(spa, hours) {
+	if (!isValidSunTime(hours)) return null;
+	return fractionalHourToDate(spa.year, spa.month, spa.day, hours, spa.timezone);
+}
+function twilightFromSpa(spa) {
+	const toDate = (hours) => spaTimeToDate(spa, hours);
+	const [civil, nautical, astronomical, golden, blue] = spa.customRiseSet;
+	const sunrise = toDate(spa.sunrise);
+	const sunset = toDate(spa.sunset);
+	return {
+		civilDawn: toDate(civil.rise),
+		civilDusk: toDate(civil.set),
+		nauticalDawn: toDate(nautical.rise),
+		nauticalDusk: toDate(nautical.set),
+		astronomicalDawn: toDate(astronomical.rise),
+		astronomicalDusk: toDate(astronomical.set),
+		goldenHour: {
+			morning: {
+				start: sunrise,
+				end: toDate(golden.rise)
+			},
+			evening: {
+				start: toDate(golden.set),
+				end: sunset
+			}
+		},
+		blueHour: {
+			morning: {
+				start: toDate(blue.rise),
+				end: sunrise
+			},
+			evening: {
+				start: sunset,
+				end: toDate(blue.set)
+			}
+		}
+	};
+}
+/**
 * Get the sunrise time for a given location and date
-* 
+*
+* Sunrise, solar noon and sunset are those of the local calendar day of
+* `date` (in `timezone`, `timezoneId` or the runtime's timezone). Sunrise is
+* the one before that day's solar noon, so at high latitudes it can fall
+* on the day before.
+*
 * @param latitude - Observer latitude in degrees (positive north)
 * @param longitude - Observer longitude in degrees (positive east)
 * @param date - Date for calculation (defaults to current date/time)
 * @param options - Optional SPA calculation options
-* @returns Date object representing sunrise time, or null if sun doesn't rise (polar night)
-* 
+* @returns Date object representing sunrise time, or null if the sun does not
+*   rise before solar noon that day (polar day or night) or the input is invalid
+*
 * @example
 * ```typescript
 * const sunrise = getSunrise(51.5074, -0.1278); // London
@@ -2917,19 +3064,22 @@ function isValidSunTime(time) {
 * ```
 */
 function getSunrise(latitude, longitude, date = /* @__PURE__ */ new Date(), options) {
-	const spa = initSpaFromDate(date, latitude, longitude, options);
-	if (spaCalculate(spa) !== 0 || !isValidSunTime(spa.sunrise)) return null;
-	return fractionalHourToDate(spa.year, spa.month, spa.day, spa.sunrise, spa.timezone);
+	const spa = runSpa(latitude, longitude, date, options, 4);
+	return spa && spaTimeToDate(spa, spa.sunrise);
 }
 /**
 * Get the sunset time for a given location and date
-* 
+*
+* Sunset is the one after the local day's solar noon, so at high latitudes it
+* can fall after midnight, on the next day.
+*
 * @param latitude - Observer latitude in degrees (positive north)
 * @param longitude - Observer longitude in degrees (positive east)
 * @param date - Date for calculation (defaults to current date/time)
 * @param options - Optional SPA calculation options
-* @returns Date object representing sunset time, or null if sun doesn't set (polar day)
-* 
+* @returns Date object representing sunset time, or null if the sun does not
+*   set after solar noon that day (polar day or night) or the input is invalid
+*
 * @example
 * ```typescript
 * const sunset = getSunset(51.5074, -0.1278); // London
@@ -2937,19 +3087,18 @@ function getSunrise(latitude, longitude, date = /* @__PURE__ */ new Date(), opti
 * ```
 */
 function getSunset(latitude, longitude, date = /* @__PURE__ */ new Date(), options) {
-	const spa = initSpaFromDate(date, latitude, longitude, options);
-	if (spaCalculate(spa) !== 0 || !isValidSunTime(spa.sunset)) return null;
-	return fractionalHourToDate(spa.year, spa.month, spa.day, spa.sunset, spa.timezone);
+	const spa = runSpa(latitude, longitude, date, options, 4);
+	return spa && spaTimeToDate(spa, spa.sunset);
 }
 /**
 * Get the solar noon (sun transit) time for a given location and date
-* 
+*
 * @param latitude - Observer latitude in degrees (positive north)
 * @param longitude - Observer longitude in degrees (positive east)
 * @param date - Date for calculation (defaults to current date/time)
 * @param options - Optional SPA calculation options
-* @returns Date object representing solar noon time, or null on calculation error
-* 
+* @returns Date object representing solar noon time, or null if the input is invalid
+*
 * @example
 * ```typescript
 * const noon = getSolarNoon(51.5074, -0.1278); // London
@@ -2957,28 +3106,27 @@ function getSunset(latitude, longitude, date = /* @__PURE__ */ new Date(), optio
 * ```
 */
 function getSolarNoon(latitude, longitude, date = /* @__PURE__ */ new Date(), options) {
-	const spa = initSpaFromDate(date, latitude, longitude, options);
-	if (spaCalculate(spa) !== 0 || !isValidSunTime(spa.suntransit)) return null;
-	return fractionalHourToDate(spa.year, spa.month, spa.day, spa.suntransit, spa.timezone);
+	const spa = runSpa(latitude, longitude, date, options, 4);
+	return spa && spaTimeToDate(spa, spa.suntransit);
 }
 /**
-* Get the current solar position (zenith, azimuth, elevation, etc.)
-* 
+* Get the solar position (zenith, azimuth, elevation, etc.) at an instant
+*
 * @param latitude - Observer latitude in degrees (positive north)
 * @param longitude - Observer longitude in degrees (positive east)
 * @param date - Date for calculation (defaults to current date/time)
 * @param options - Optional SPA calculation options
-* @returns Solar position object with zenith, azimuth, elevation, etc.
-* 
+* @returns Solar position object, or null if the input is invalid
+*
 * @example
 * ```typescript
 * const position = getSolarPosition(51.5074, -0.1278);
-* console.log(`Sun is at ${position.elevation}° elevation, ${position.azimuth}° azimuth`);
+* console.log(`Sun is at ${position?.elevation}° elevation, ${position?.azimuth}° azimuth`);
 * ```
 */
 function getSolarPosition(latitude, longitude, date = /* @__PURE__ */ new Date(), options) {
-	const spa = initSpaFromDate(date, latitude, longitude, options);
-	if (spaCalculate(spa) !== 0) return null;
+	const spa = runSpa(latitude, longitude, date, options, 1);
+	if (!spa) return null;
 	return {
 		zenith: spa.zenith,
 		azimuth: spa.azimuth,
@@ -2986,80 +3134,48 @@ function getSolarPosition(latitude, longitude, date = /* @__PURE__ */ new Date()
 		elevation: spa.e,
 		rightAscension: spa.alpha,
 		declination: spa.delta,
-		hourAngle: spa.h
+		hourAngle: spa.h,
+		incidence: spa.incidence
 	};
 }
 /**
-* Get civil, nautical, and astronomical twilight times
-* 
+* Get civil, nautical, and astronomical twilight times, golden hour and blue hour
+*
 * Civil twilight: Sun is 6° below the horizon
 * Nautical twilight: Sun is 12° below the horizon
 * Astronomical twilight: Sun is 18° below the horizon
-* 
+*
+* Dawn is before the local day's solar noon and dusk after it. A time is null
+* when the sun does not cross that altitude on that side of solar noon.
+*
 * @param latitude - Observer latitude in degrees (positive north)
 * @param longitude - Observer longitude in degrees (positive east)
 * @param date - Date for calculation (defaults to current date/time)
 * @param options - Optional SPA calculation options
-* @returns Twilight times object, with null values for polar conditions
-* 
+* @returns Twilight times object, or null if the input is invalid
+*
 * @example
 * ```typescript
 * const twilight = getTwilight(51.5074, -0.1278);
-* console.log(`Civil dawn: ${twilight.civilDawn?.toLocaleTimeString()}`);
-* console.log(`Civil dusk: ${twilight.civilDusk?.toLocaleTimeString()}`);
+* console.log(`Civil dawn: ${twilight?.civilDawn?.toLocaleTimeString()}`);
+* console.log(`Civil dusk: ${twilight?.civilDusk?.toLocaleTimeString()}`);
 * ```
 */
 function getTwilight(latitude, longitude, date = /* @__PURE__ */ new Date(), options) {
-	const spa = initSpaFromDate(date, latitude, longitude, options);
-	if (spaCalculate(spa) !== 0 || !isValidSunTime(spa.suntransit)) return null;
-	const civil = calculateCustomZenithTimes(latitude, spa.deltaTransit, spa.suntransit, 96);
-	const nautical = calculateCustomZenithTimes(latitude, spa.deltaTransit, spa.suntransit, 102);
-	const astronomical = calculateCustomZenithTimes(latitude, spa.deltaTransit, spa.suntransit, 108);
-	const golden = calculateCustomZenithTimes(latitude, spa.deltaTransit, spa.suntransit, 84);
-	const blue = calculateCustomZenithTimes(latitude, spa.deltaTransit, spa.suntransit, 94);
-	const toDate = (hours) => {
-		if (hours === null || hours === -99999 || !isFinite(hours)) return null;
-		return fractionalHourToDate(spa.year, spa.month, spa.day, hours, spa.timezone);
-	};
-	return {
-		civilDawn: toDate(civil.sunrise),
-		civilDusk: toDate(civil.sunset),
-		nauticalDawn: toDate(nautical.sunrise),
-		nauticalDusk: toDate(nautical.sunset),
-		astronomicalDawn: toDate(astronomical.sunrise),
-		astronomicalDusk: toDate(astronomical.sunset),
-		goldenHour: {
-			morning: {
-				start: toDate(spa.sunrise),
-				end: toDate(golden.sunrise)
-			},
-			evening: {
-				start: toDate(golden.sunset),
-				end: toDate(spa.sunset)
-			}
-		},
-		blueHour: {
-			morning: {
-				start: toDate(blue.sunrise),
-				end: toDate(spa.sunrise)
-			},
-			evening: {
-				start: toDate(spa.sunset),
-				end: toDate(blue.sunset)
-			}
-		}
-	};
+	const spa = runSpa(latitude, longitude, date, options, 4, TWILIGHT_ALTITUDES);
+	return spa && twilightFromSpa(spa);
 }
 /**
 * Get all sun times for a given location and date in a single call
 * More efficient than calling individual functions separately
-* 
+*
 * @param latitude - Observer latitude in degrees (positive north)
 * @param longitude - Observer longitude in degrees (positive east)
 * @param date - Date for calculation (defaults to current date/time)
 * @param options - Optional SPA calculation options
 * @returns Object containing sunrise, sunset, solar noon, and twilight times
-* 
+*   (all null if the input is invalid)
+*
 * @example
 * ```typescript
 * const times = getSunTimes(51.5074, -0.1278);
@@ -3069,62 +3185,18 @@ function getTwilight(latitude, longitude, date = /* @__PURE__ */ new Date(), opt
 * ```
 */
 function getSunTimes(latitude, longitude, date = /* @__PURE__ */ new Date(), options) {
-	const spa = initSpaFromDate(date, latitude, longitude, options);
-	if (spaCalculate(spa) !== 0) return {
+	const spa = runSpa(latitude, longitude, date, options, 4, TWILIGHT_ALTITUDES);
+	if (!spa) return {
 		sunrise: null,
 		sunset: null,
 		solarNoon: null,
 		twilight: null
 	};
-	const toDate = (hours) => {
-		if (!isValidSunTime(hours)) return null;
-		return fractionalHourToDate(spa.year, spa.month, spa.day, hours, spa.timezone);
-	};
-	let twilight = null;
-	if (isValidSunTime(spa.suntransit)) {
-		const civil = calculateCustomZenithTimes(latitude, spa.deltaTransit, spa.suntransit, 96);
-		const nautical = calculateCustomZenithTimes(latitude, spa.deltaTransit, spa.suntransit, 102);
-		const astronomical = calculateCustomZenithTimes(latitude, spa.deltaTransit, spa.suntransit, 108);
-		const golden = calculateCustomZenithTimes(latitude, spa.deltaTransit, spa.suntransit, 84);
-		const blue = calculateCustomZenithTimes(latitude, spa.deltaTransit, spa.suntransit, 94);
-		const twilightToDate = (hours) => {
-			if (hours === null || hours === -99999 || !isFinite(hours)) return null;
-			return fractionalHourToDate(spa.year, spa.month, spa.day, hours, spa.timezone);
-		};
-		twilight = {
-			civilDawn: twilightToDate(civil.sunrise),
-			civilDusk: twilightToDate(civil.sunset),
-			nauticalDawn: twilightToDate(nautical.sunrise),
-			nauticalDusk: twilightToDate(nautical.sunset),
-			astronomicalDawn: twilightToDate(astronomical.sunrise),
-			astronomicalDusk: twilightToDate(astronomical.sunset),
-			goldenHour: {
-				morning: {
-					start: twilightToDate(spa.sunrise),
-					end: twilightToDate(golden.sunrise)
-				},
-				evening: {
-					start: twilightToDate(golden.sunset),
-					end: twilightToDate(spa.sunset)
-				}
-			},
-			blueHour: {
-				morning: {
-					start: twilightToDate(blue.sunrise),
-					end: twilightToDate(spa.sunrise)
-				},
-				evening: {
-					start: twilightToDate(spa.sunset),
-					end: twilightToDate(blue.sunset)
-				}
-			}
-		};
-	}
 	return {
-		sunrise: toDate(spa.sunrise),
-		sunset: toDate(spa.sunset),
-		solarNoon: toDate(spa.suntransit),
-		twilight
+		sunrise: spaTimeToDate(spa, spa.sunrise),
+		sunset: spaTimeToDate(spa, spa.sunset),
+		solarNoon: spaTimeToDate(spa, spa.suntransit),
+		twilight: twilightFromSpa(spa)
 	};
 }
 export { getSolarNoon, getSolarPosition, getSunTimes, getSunrise, getSunset, getTwilight };

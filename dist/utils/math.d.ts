@@ -14,10 +14,6 @@ export declare function rad2deg(radians: number): number;
  */
 export declare function limitDegrees(degrees: number): number;
 /**
- * Limit degrees to 0-180 range
- */
-export declare function limitDegrees180(degrees: number): number;
-/**
  * Limit degrees to -180 to +180 range
  */
 export declare function limitDegrees180pm(degrees: number): number;
