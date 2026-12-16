@@ -33,7 +33,8 @@ export declare function spaCalculate(spa: SpaData): number;
  */
 export declare function initSpaFromDate(date: Date, latitude: number, longitude: number, options?: SpaOptions): SpaData;
 /**
- * Check if a sunrise/sunset time is valid (not polar day/night)
+ * Check if a sunrise/sunset time is valid (not polar day/night).
+ * Sunrise can be negative: it is then before local midnight, on the day before.
  */
 export declare function isValidSunTime(time: number): boolean;
 //# sourceMappingURL=spa.d.ts.map

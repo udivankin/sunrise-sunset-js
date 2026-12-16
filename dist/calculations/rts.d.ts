@@ -65,11 +65,11 @@ export declare function equationOfTime(m: number, alpha: number, delPsi: number,
  * RTS calculation result interface
  */
 export interface RtsResult {
-    /** Sunrise time in fractional hours (local time) */
+    /** Sunrise time in fractional hours from local midnight (negative if on the day before) */
     sunrise: number;
     /** Solar noon/transit time in fractional hours (local time) */
     suntransit: number;
-    /** Sunset time in fractional hours (local time) */
+    /** Sunset time in fractional hours from local midnight (24 or more if on the next day) */
     sunset: number;
     /** Sunrise hour angle in degrees */
     srha: number;
@@ -79,6 +79,8 @@ export interface RtsResult {
     sta: number;
     /** Equation of time in minutes */
     eot: number;
+    /** Geocentric sun declination at transit in degrees */
+    deltaTransit: number;
 }
 /**
  * Calculate equation of time and sun rise/transit/set times

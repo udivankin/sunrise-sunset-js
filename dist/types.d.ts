@@ -177,6 +177,7 @@ export interface SpaData {
     srha: number;
     ssha: number;
     sta: number;
+    deltaTransit: number;
     zenith: number;
     azimuthAstro: number;
     azimuth: number;
