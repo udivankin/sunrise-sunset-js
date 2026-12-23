@@ -241,12 +241,13 @@ export function surfaceIncidenceAngle(
   const zenithRad = deg2rad(zenith);
   const slopeRad = deg2rad(slope);
 
-  return rad2deg(
-    Math.acos(
-      Math.cos(zenithRad) * Math.cos(slopeRad) +
-        Math.sin(slopeRad) *
-          Math.sin(zenithRad) *
-          Math.cos(deg2rad(azimuthAstro - azimuthRotation))
-    )
-  );
+  const cosIncidence =
+    Math.cos(zenithRad) * Math.cos(slopeRad) +
+    Math.sin(slopeRad) *
+      Math.sin(zenithRad) *
+      Math.cos(deg2rad(azimuthAstro - azimuthRotation));
+
+  // Rounding can give 1.0000000000000002 when the surface faces the sun (or
+  // the opposite when it faces away), and acos is NaN there.
+  return rad2deg(Math.acos(Math.max(-1, Math.min(1, cosIncidence))));
 }

@@ -169,6 +169,18 @@ describe('options', () => {
     expect(away.incidence).toBeCloseTo(180, 4);
   });
 
+  it('gives an incidence angle for a surface that follows the sun all day', () => {
+    // cos(incidence) is then exactly 1 (or -1), and rounding can push it just past that
+    for (let minute = 0; minute < 1440; minute += 5) {
+      const date = new Date(Date.UTC(2026, 5, 21, 0, minute));
+      const { zenith, azimuth, azimuthAstro } = getSolarPosition(...LONDON, date)!;
+      const facing = getSolarPosition(...LONDON, date, { slope: zenith, azimuthRotation: azimuthAstro })!;
+      expect(facing.incidence, date.toISOString()).toBeCloseTo(0, 4);
+      const away = getSolarPosition(...LONDON, date, { slope: 180 - zenith, azimuthRotation: azimuth })!;
+      expect(away.incidence, date.toISOString()).toBeCloseTo(180, 4);
+    }
+  });
+
   it('atmosphericRefraction moves sunrise and sunset', () => {
     const base = sunTimes({});
     const more = sunTimes({ atmosphericRefraction: 1.5667 });
